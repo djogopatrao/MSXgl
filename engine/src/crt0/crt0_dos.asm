@@ -57,6 +57,27 @@ crt0_init:
 	; ld		sp, (DOS_TPA)
 
 	; Initialize globals
+	;* Zero the uninitialized globals (_DATA): C expects them to be 0, and
+	;  the TPA is not cleared by DOS. With ForceRamAddr, _DATA is also outside
+	;  the file image.
+	.globl	s__DATA
+	.globl	l__DATA
+	.globl	s__HEAP
+	ld		bc, #l__DATA
+	ld		a, b
+	or		a, c
+	jr		z, crt0_skip_clear
+	ld		hl, #s__DATA
+	ld		(hl), #0
+	dec		bc
+	ld		a, b
+	or		a, c
+	jr		z, crt0_skip_clear
+	ld		de, #s__DATA+1
+	ldir
+crt0_skip_clear:
+	ld		hl, #s__HEAP				; _g_HeapStartAddress lives in _DATA
+	ld		(_g_HeapStartAddress), hl
 	INIT_GLOBALS
 
 	.if DOS_ISR
@@ -90,6 +111,8 @@ crt0_init:
 		ld		(hl), #0
 
 		;* Copy the command line processing code to 0xC000 and
+		;  (Do not combine DOSParseArg with ForceRamAddr = 0xC000: this copy
+		;   would overwrite the initialized globals.)
 		;  execute it from there, this way the memory of the original code
 		;  can be recycled for the parameter pointers table.
 		;  (The space from 0x100 up to "cont" can be used,
