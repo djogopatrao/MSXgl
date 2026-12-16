@@ -185,10 +185,16 @@ void V9968_SetPageG7(u8 page)
 //-----------------------------------------------------------------------------
 void V9968_SetEPAL(const u8* rgb, u16 count)
 {
+	V9968_SetEPALRange(0, rgb, count);
+}
+
+//-----------------------------------------------------------------------------
+void V9968_SetEPALRange(u8 first, const u8* rgb, u16 count)
+{
 	u8 p = (u8)(g_V9968_Port + V9968_P_PAL);
 	count *= 3;
 	DisableInterrupt();
-	SetReg(16, 0);
+	SetReg(16, first);
 	while (count--)
 		V9968_Out(p, *rgb++);
 	EnableInterrupt();
@@ -233,15 +239,16 @@ void V9968_WriteVRAM(const u8* src, u32 dest, u16 count)
 }
 
 //-----------------------------------------------------------------------------
-// HL = src, DE = count (set by the C wrapper), C = port
-static const u8* s_FastSrc;
-static u16 s_FastCount;
-static void FastOut() __NAKED
+// Block output with OTIR: parameters in statics (set by the C wrappers)
+static const u8* s_BlockSrc;
+static u16 s_BlockCount;
+static u8 s_BlockPort;
+static void BlockOut() __NAKED
 {
 __asm
-	ld		hl, (_s_FastSrc)
-	ld		de, (_s_FastCount)
-	ld		a, (_g_V9968_Port)		; Port#0 (data)
+	ld		hl, (_s_BlockSrc)
+	ld		de, (_s_BlockCount)
+	ld		a, (_s_BlockPort)
 	ld		c, a
 	ld		a, e
 	or		a
@@ -261,12 +268,18 @@ __asm
 __endasm;
 }
 
+void V9968_OutBlock(u8 port, const u8* src, u16 count)
+{
+	s_BlockSrc = src;
+	s_BlockCount = count;
+	s_BlockPort = port;
+	BlockOut();
+}
+
 void V9968_WriteVRAMFast(const u8* src, u32 dest, u16 count)
 {
 	V9968_SetWriteAddress(dest);
-	s_FastSrc = src;
-	s_FastCount = count;
-	FastOut();
+	V9968_OutBlock(g_V9968_Port, src, count);
 }
 
 //-----------------------------------------------------------------------------

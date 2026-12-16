@@ -28,9 +28,7 @@ static void Put16(u16 v)
 //-----------------------------------------------------------------------------
 static void PutBlock(const u8* data, u16 n)
 {
-	u8 p = DAT();
-	while (n--)
-		V9968_Out(p, *data++);
+	V9968_OutBlock(DAT(), data, n);	// OTIR (manual 9.3.4: OTIR is fine)
 }
 
 //-----------------------------------------------------------------------------

@@ -181,6 +181,10 @@ void V9968_SetPageG7(u8 page);
 // starting at colour 0.
 void V9968_SetEPAL(const u8* rgb, u16 count);
 
+// Function: V9968_SetEPALRange
+// Load count extended palette entries starting at colour first.
+void V9968_SetEPALRange(u8 first, const u8* rgb, u16 count);
+
 // Group: Sprite mode 3
 
 // Function: V9968_SetSpriteMode3
@@ -211,6 +215,10 @@ void V9968_SetReadAddress(u32 addr);
 // Function: V9968_WriteVRAM
 // Copy RAM to VRAM.
 void V9968_WriteVRAM(const u8* src, u32 dest, u16 count);
+
+// Function: V9968_OutBlock
+// Send count bytes to an I/O port with OTIR (any V9968 or Geo3D port).
+void V9968_OutBlock(u8 port, const u8* src, u16 count);
 
 // Function: V9968_WriteVRAMFast
 // Copy RAM to VRAM with OTIR (no interrupt guard on the data writes).
