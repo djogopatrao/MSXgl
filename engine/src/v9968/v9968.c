@@ -14,6 +14,8 @@
 //=============================================================================
 
 u8 g_V9968_Port = V9968_PORT_CARTRIDGE;
+static u8 g_V9968_R20 = 0;
+static u8 g_V9968_R8 = 0x0A;
 
 //=============================================================================
 // PORTS
@@ -112,14 +114,60 @@ void V9968_SetModeG7(u8 r20)
 	SetReg(1, 0x00);		// display blanked, no interrupt (the cartridge's
 							// interrupt line is not used)
 	SetReg(0, 0x0E);		// M5 M4 M3 = Graphic7
-	SetReg(8, 0x0A);		// VR = 1 (64K/256K VRAM), SPD = 1 (sprites off)
+	g_V9968_R8 = 0x0A;
+	SetReg(8, g_V9968_R8);	// VR = 1 (64K/256K VRAM), SPD = 1 (sprites off)
 	SetReg(9, 0x80);		// 212 lines, 60 Hz
 	SetReg(2, 0x1F);		// page 0
 	SetReg(7, 0);			// border colour 0
 	SetReg(23, 0);			// vertical scroll
 	SetReg(25, 0);
 	SetReg(20, r20);
+	g_V9968_R20 = r20;
 	EnableInterrupt();
+}
+
+//-----------------------------------------------------------------------------
+void V9968_SetR20(u8 value)
+{
+	g_V9968_R20 = value;
+	V9968_SetRegister(20, value);
+}
+
+//-----------------------------------------------------------------------------
+u8 V9968_GetR20()
+{
+	return g_V9968_R20;
+}
+
+//-----------------------------------------------------------------------------
+void V9968_SetSpriteMode3(u32 sat, u32 sheet)
+{
+	DisableInterrupt();
+	SetReg(5, (u8)((sat >> 7) | 0x03));	// A14-A7; bits 1-0 = 1: no plane mask
+	SetReg(11, (u8)(sat >> 15));			// A17-A15
+	SetReg(6, (u8)(sheet >> 11));			// A17-A11
+	g_V9968_R20 |= V9968_R20_SP3;
+	SetReg(20, g_V9968_R20);
+	EnableInterrupt();
+}
+
+//-----------------------------------------------------------------------------
+void V9968_SetSpriteDisplay(bool enable)
+{
+	if (enable)
+		g_V9968_R8 &= ~0x02;
+	else
+		g_V9968_R8 |= 0x02;
+	V9968_SetRegister(8, g_V9968_R8);
+}
+
+//-----------------------------------------------------------------------------
+void V9968_UploadSprites(u32 sat, const V9968_Sprite3* planes, u8 count)
+{
+	static const u8 end[2] = { V9968_SP3_END_Y, 0 };
+	V9968_WriteVRAMFast((const u8*)planes, sat, (u16)count * 8);
+	if (count < V9968_SP3_PLANES)
+		V9968_WriteVRAMFast(end, sat + (u16)count * 8, 2);
 }
 
 //-----------------------------------------------------------------------------
@@ -182,6 +230,43 @@ void V9968_WriteVRAM(const u8* src, u32 dest, u16 count)
 	V9968_SetWriteAddress(dest);
 	while (count--)
 		V9968_Out(p, *src++);
+}
+
+//-----------------------------------------------------------------------------
+// HL = src, DE = count (set by the C wrapper), C = port
+static const u8* s_FastSrc;
+static u16 s_FastCount;
+static void FastOut() __NAKED
+{
+__asm
+	ld		hl, (_s_FastSrc)
+	ld		de, (_s_FastCount)
+	ld		a, (_g_V9968_Port)		; Port#0 (data)
+	ld		c, a
+	ld		a, e
+	or		a
+	jr		z, 1$
+	ld		b, a					; partial block first
+	otir
+1$:
+	ld		a, d
+	or		a
+	ret		z
+	ld		b, #0					; then 256-byte blocks
+2$:
+	otir
+	dec		a
+	jr		nz, 2$
+	ret
+__endasm;
+}
+
+void V9968_WriteVRAMFast(const u8* src, u32 dest, u16 count)
+{
+	V9968_SetWriteAddress(dest);
+	s_FastSrc = src;
+	s_FastCount = count;
+	FastOut();
 }
 
 //-----------------------------------------------------------------------------

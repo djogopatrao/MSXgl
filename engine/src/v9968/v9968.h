@@ -21,8 +21,12 @@
 //   - the commands used by games (HMMV, HMMM, LINE, LMMV) and the new LRMM
 //     (rotated/scaled copy), with Y coordinates up to 1023 (4 pages of SCREEN 8).
 //
-// Not handled yet: sprite mode 3, the 4 MB bank registers (R#28-R#30), the
-// font commands (LFMC/LFMM).
+//   - sprite mode 3 (R#20 SP3): 64 planes, 16 per line, 4 bpp patterns on a
+//     256-dot "sheet" (Graphic4 layout), per-sprite scale, flip, palette set and
+//     translucency. With SP3 on, SCREEN 7+ VRAM is flat instead of interleaved.
+//
+// Not handled yet: the 4 MB bank registers (R#28-R#30), the font commands
+// (LFMC/LFMM).
 //
 // References:
 //   - V9968 technical manual: https://github.com/hra1129/V9968_Cartridge
@@ -52,7 +56,22 @@
 
 // R#20 bits
 #define V9968_R20_HIGHSPEED			0x01	// High-speed commands
+#define V9968_R20_SP3				0x08	// Sprite mode 3
 #define V9968_R20_EPAL				0x10	// Extended palette (256 colours, 15-bit)
+
+// Sprite mode 3 attribute (8 bytes per plane, see V9968_Sprite3)
+#define V9968_SP3_PLANES			64
+#define V9968_SP3_END_Y				216		// Y value that ends the list
+#define V9968_SP3_SZ_16				0x00	// Pattern 16x16 (byte 1 bits 7-6)
+#define V9968_SP3_SZ_32				0x40	// 16x32
+#define V9968_SP3_SZ_64				0x80	// 16x64
+#define V9968_SP3_SZ_128			0xC0	// 16x128
+#define V9968_SP3_TP_0				0x00	// Opaque (byte 3 bits 7-6)
+#define V9968_SP3_TP_25				0x40	// 25% of the background shows through
+#define V9968_SP3_TP_50				0x80
+#define V9968_SP3_TP_75				0xC0
+#define V9968_SP3_RVY				0x20	// Vertical flip
+#define V9968_SP3_RVX				0x10	// Horizontal flip
 
 // Command codes (R#46 high nibble)
 #define V9968_CMD_STOP				0x00
@@ -93,6 +112,18 @@ extern u8 g_V9968_Port;
 // FUNCTIONS
 //=============================================================================
 
+// Sprite mode 3 attribute entry
+typedef struct
+{
+	u16 y;			// Bits 9-0: the sprite starts on line y + 1
+					// Bits 15-14 hold SZ (V9968_SP3_SZ_* << 8)
+	u8  sizeY;		// Displayed height in lines (0 = 256)
+	u8  flags;		// TP, RVY, RVX (V9968_SP3_*) | palette set (bits 3-0)
+	u16 x;			// Bits 9-0; bits 14-12 = sheet page (PTS)
+	u8  sizeX;		// Displayed width in dots (0 = 256)
+	u8  tile;		// PY (bits 7-4), PX (bits 3-0) on the sheet
+} V9968_Sprite3;
+
 // Group: Ports
 
 // Function: V9968_Out
@@ -130,6 +161,13 @@ u8 V9968_ReadStatus(u8 stat);
 // call V9968_SetDisplay(TRUE) after the first frame is ready.
 void V9968_SetModeG7(u8 r20);
 
+// Function: V9968_SetR20
+// Write R#20 and remember it (V9968_GetR20).
+void V9968_SetR20(u8 value);
+
+// Function: V9968_GetR20
+u8 V9968_GetR20();
+
 // Function: V9968_SetDisplay
 // Enable or blank the display (R#1 BL).
 void V9968_SetDisplay(bool enable);
@@ -143,6 +181,25 @@ void V9968_SetPageG7(u8 page);
 // starting at colour 0.
 void V9968_SetEPAL(const u8* rgb, u16 count);
 
+// Group: Sprite mode 3
+
+// Function: V9968_SetSpriteMode3
+// Configure and enable sprite mode 3.
+//
+// Parameters:
+//   sat   - attribute table base (512-byte aligned)
+//   sheet - pattern sheet base (2 KB aligned; one sheet page = 32 KB)
+void V9968_SetSpriteMode3(u32 sat, u32 sheet);
+
+// Function: V9968_SetSpriteDisplay
+// Show or hide all sprites (R#8 SPD).
+void V9968_SetSpriteDisplay(bool enable);
+
+// Function: V9968_UploadSprites
+// Write count planes (8 bytes each) to the attribute table at sat, followed by
+// the end marker when count < 64.
+void V9968_UploadSprites(u32 sat, const V9968_Sprite3* planes, u8 count);
+
 // Group: VRAM (18-bit address, one 256 KB bank)
 
 // Function: V9968_SetWriteAddress
@@ -154,6 +211,10 @@ void V9968_SetReadAddress(u32 addr);
 // Function: V9968_WriteVRAM
 // Copy RAM to VRAM.
 void V9968_WriteVRAM(const u8* src, u32 dest, u16 count);
+
+// Function: V9968_WriteVRAMFast
+// Copy RAM to VRAM with OTIR (no interrupt guard on the data writes).
+void V9968_WriteVRAMFast(const u8* src, u32 dest, u16 count);
 
 // Function: V9968_FillVRAM
 void V9968_FillVRAM(u8 value, u32 dest, u16 count);
