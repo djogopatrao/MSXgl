@@ -211,7 +211,7 @@ _g_LastAddr::
 
 	.area	_DATA
 _g_HeapStartAddress::
-	.dw		s__HEAP
+	.ds		2						; set to s__HEAP by crt0_init (no bytes in the image)
 
 ;------------------------------------------------------------------------------
 ; Ordering of segments for the linker
