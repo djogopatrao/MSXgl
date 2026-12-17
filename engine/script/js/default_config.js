@@ -242,6 +242,11 @@ CompileSkipOld = false;
 //-- Additionnal link options (string)
 LinkOpt = "";
 
+//-- Number of 16 KB code banks in page 1 for MSX-DOS 2 programs (number; 0 = none). See dos_bank.h.
+//   Bank n is the code area _BANKn, linked at n:4000h; the build writes <ProjName>.com (resident,
+//   0100h-3FFFh) and <ProjName>.bnk (banks 1..n, 16 KB each)
+DOSCodeBanks = 0;
+
 //-- Automatic increment of build version in a header file (boolean)
 BuildVersion = false;
 

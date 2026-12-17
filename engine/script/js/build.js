@@ -430,6 +430,17 @@ if (DoCompile)
 	//=========================================================================
 
 	MapperBanks = "";
+	if ((Ext === "com") && (DOSCodeBanks > 0))
+	{
+		if (DOS !== 2)
+		{
+			util.print(`DOSCodeBanks needs a MSX-DOS 2 target (DOS=${DOS})!`, PrintError);
+			process.exit(1);
+		}
+		for (let b = 1; b <= DOSCodeBanks; b++)
+			MapperBanks += ` -Wl-b_BANK${b}=0x${b.toString(16)}4000`;
+		util.print(`DOS code banks: ${DOSCodeBanks} (_BANK1..._BANK${DOSCodeBanks} at n:4000h)`, PrintHighlight);
+	}
 	if ((Ext === "rom") && (MapperSize))
 	{
 		let FirstSeg = 1;
@@ -696,6 +707,20 @@ if (DoPackage)
 	util.print("Packaging binary...", PrintHighlight);
 
 	//=========================================================================
+	// MSX-DOS 2 code banks: split the IHX in .com (resident) and .bnk (banks)
+	//=========================================================================
+	if ((Ext === "com") && (DOSCodeBanks > 0))
+	{
+		let err = splitDOSBanks(`${OutDir}${ProjName}.ihx`, `${OutDir}${ProjName}.com`, `${OutDir}${ProjName}.bnk`, DOSCodeBanks);
+		if (err)
+		{
+			util.print(`Package error! ${err}`, PrintError);
+			process.exit(1);
+		}
+	}
+	else
+	{
+	//=========================================================================
 	// MSXhex
 	//=========================================================================
 	H2BParam = `${OutDir}${ProjName}.ihx -e ${Ext} -s 0x${util.getHex(StartAddr)}`;
@@ -723,7 +748,8 @@ if (DoPackage)
 		util.print(`Package error! Code: ${err}`, PrintError);
 		process.exit(1);
 	}
-	
+	}
+
 	util.print("Success", PrintSuccess);
 
 	//-- Display step duration
@@ -924,6 +950,8 @@ if (DoDeploy)
 			//---- Copy program file ----
 			util.print(`Copy DOS binary to emul/dos${DOS}/`);
 			util.copyFile(`${OutDir}${ProjName}.${Ext}`, `${ProjDir}emul/dos${DOS}/${ProjName}.${Ext}`);
+			if (DOSCodeBanks > 0) // 8.3 name: the program opens <first 8 letters of ProjName>.BNK
+				util.copyFile(`${OutDir}${ProjName}.bnk`, `${ProjDir}emul/dos${DOS}/${projNameShort}.bnk`);
 
 			//---- Copy data files ----
 			if (DiskFiles.length)
@@ -963,6 +991,8 @@ if (DoDeploy)
 				util.print("Generating DSK file...", PrintHighlight);
 
 				let filesList = [ "autoexec.bat", `${ProjName}.${Ext}` ];
+				if (DOSCodeBanks > 0)
+					filesList.push(`${projNameShort}.bnk`);
 				if (DOS === 1)
 				{
 					filesList.push("COMMAND.COM");
@@ -1157,4 +1187,61 @@ if (DoRun)
 
 		util.execSync(`"${Emulator}" ${EmulatorArgs}`);
 	}
+}
+//_____________________________________________________________________________
+// Split an IHX linked with DOS code banks: resident 0100h-3FFFh -> .com,
+// bank n at n:4000h-n:7FFFh -> 16 KB block n-1 of .bnk. Returns an error
+// string, or null.
+function splitDOSBanks(ihxFile, comFile, bnkFile, count)
+{
+	let res = Buffer.alloc(0x10000);
+	let resTop = 0;
+	let banks = [];
+	let bankUsed = [];
+	for (let b = 0; b < count; b++) { banks.push(Buffer.alloc(0x4000)); bankUsed.push(0); }
+	let base = 0;
+	let lines = fs.readFileSync(ihxFile, "utf8").split(/\r?\n/);
+	for (let line of lines)
+	{
+		if (!line.startsWith(":"))
+			continue;
+		let rec = Buffer.from(line.substring(1), "hex");
+		let n = rec[0], addr = (rec[1] << 8) | rec[2], type = rec[3];
+		if (type === 1)
+			break;
+		if (type === 2) { base = ((rec[4] << 8) | rec[5]) << 4; continue; }
+		if (type === 4) { base = ((rec[4] << 8) | rec[5]) << 16; continue; }
+		if (type !== 0)
+			continue;
+		for (let i = 0; i < n; i++)
+		{
+			let a = base + addr + i;
+			let v = rec[4 + i];
+			let bank = a >> 16, off = a & 0xFFFF;
+			if (bank === 0)
+			{
+				if (off < 0x100 || off >= 0x4000)
+					return `resident byte at ${util.getHex(off)}h: the resident must fit 0100h-3FFFh (page 1 holds the code banks)`;
+				res[off] = v;
+				if (off + 1 > resTop) resTop = off + 1;
+			}
+			else
+			{
+				if (bank > count)
+					return `byte at ${bank}:${util.getHex(off)}h: bank ${bank} is past DOSCodeBanks (${count})`;
+				if (off < 0x4000 || off >= 0x8000)
+					return `bank ${bank} passes 16 KB (byte at ${bank}:${util.getHex(off)}h)`;
+				banks[bank - 1][off - 0x4000] = v;
+				if (off - 0x4000 + 1 > bankUsed[bank - 1]) bankUsed[bank - 1] = off - 0x4000 + 1;
+			}
+		}
+	}
+	if (resTop < 0x100)
+		return "no resident code";
+	fs.writeFileSync(comFile, res.subarray(0x100, resTop));
+	fs.writeFileSync(bnkFile, Buffer.concat(banks));
+	util.print(`Resident: 0100h-${util.getHex(resTop - 1)}h (${resTop - 0x100} bytes, ${0x4000 - resTop} free)`, PrintDetail);
+	for (let b = 0; b < count; b++)
+		util.print(`Bank ${b + 1}: ${bankUsed[b]} bytes (${0x4000 - bankUsed[b]} free)`, PrintDetail);
+	return null;
 }

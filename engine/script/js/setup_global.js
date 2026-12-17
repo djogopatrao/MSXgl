@@ -354,6 +354,9 @@ global.CompileSkipOld = false;
 //-- Additionnal link options (string)
 global.LinkOpt = "";
 
+//-- Number of 16 KB code banks in page 1 for MSX-DOS 2 programs (number; 0 = none). See dos_bank.h
+global.DOSCodeBanks = 0;
+
 //-- Automatic increment of build version in a header file (boolean)
 global.BuildVersion = false;
 
