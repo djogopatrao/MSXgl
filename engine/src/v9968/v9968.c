@@ -113,6 +113,11 @@ void V9968_SetModeG7(u8 r20)
 	DisableInterrupt();
 	SetReg(1, 0x00);		// display blanked, no interrupt (the cartridge's
 							// interrupt line is not used)
+	// R#20 before the mode: openMSX (geo3d fork) recomputes the sprite mode
+	// only when the display mode changes, so SP3 must already be set when
+	// Graphic7 comes in (setting SP3 later leaves the sprites in mode 2).
+	SetReg(20, r20);
+	g_V9968_R20 = r20;
 	SetReg(0, 0x0E);		// M5 M4 M3 = Graphic7
 	g_V9968_R8 = 0x0A;
 	SetReg(8, g_V9968_R8);	// VR = 1 (64K/256K VRAM), SPD = 1 (sprites off)
@@ -121,8 +126,6 @@ void V9968_SetModeG7(u8 r20)
 	SetReg(7, 0);			// border colour 0
 	SetReg(23, 0);			// vertical scroll
 	SetReg(25, 0);
-	SetReg(20, r20);
-	g_V9968_R20 = r20;
 	EnableInterrupt();
 }
 

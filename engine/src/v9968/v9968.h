@@ -158,7 +158,9 @@ u8 V9968_ReadStatus(u8 stat);
 // Function: V9968_SetModeG7
 // SCREEN 8 (Graphic7, 256x212, 1 byte per pixel), sprites off, 212 lines,
 // display page 0, R#20 = flags (V9968_R20_*). The screen stays blanked:
-// call V9968_SetDisplay(TRUE) after the first frame is ready.
+// call V9968_SetDisplay(TRUE) after the first frame is ready. For sprite
+// mode 3 pass V9968_R20_SP3 here (R#20 is written before the mode): openMSX
+// keeps sprite mode 2 if SP3 is only set after Graphic7.
 void V9968_SetModeG7(u8 r20);
 
 // Function: V9968_SetR20
