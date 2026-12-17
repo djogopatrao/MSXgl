@@ -437,9 +437,23 @@ if (DoCompile)
 			util.print(`DOSCodeBanks needs a MSX-DOS 2 target (DOS=${DOS})!`, PrintError);
 			process.exit(1);
 		}
+		// place only the areas some module defines (the linker rejects -b for a missing
+		// area); a bank with no code is written empty in the .bnk
+		let found = new Set();
+		for (let rel of RelList)
+			if (fs.existsSync(rel))
+				for (let m of fs.readFileSync(rel, "latin1").matchAll(/^A _BANK(\d+) /gm))
+					found.add(Number(m[1]));
 		for (let b = 1; b <= DOSCodeBanks; b++)
-			MapperBanks += ` -Wl-b_BANK${b}=0x${b.toString(16)}4000`;
-		util.print(`DOS code banks: ${DOSCodeBanks} (_BANK1..._BANK${DOSCodeBanks} at n:4000h)`, PrintHighlight);
+			if (found.has(b))
+				MapperBanks += ` -Wl-b_BANK${b}=0x${b.toString(16)}4000`;
+		for (let b of found)
+			if (b > DOSCodeBanks)
+			{
+				util.print(`Code area _BANK${b} is past DOSCodeBanks (${DOSCodeBanks})!`, PrintError);
+				process.exit(1);
+			}
+		util.print(`DOS code banks: ${DOSCodeBanks} (areas found: ${[...found].sort().join(", ") || "none"})`, PrintHighlight);
 	}
 	if ((Ext === "rom") && (MapperSize))
 	{
