@@ -2,6 +2,47 @@
 
 **MSXgl is a Game Library wrote in C and targeting MSX computers.**
 
+## About this fork
+
+This is [djogopatrao/MSXgl](https://github.com/djogopatrao/MSXgl), branch `custom`: [MSXgl 1.6](https://github.com/aoineko-fr/MSXgl) (2026-11-25) plus the changes below, made for MSX-DOS 2 programs on the MSX turbo R with the V9968 cartridge (Geo3D) and MoonSound. Everything else is the original library; the new options default to the original behaviour.
+
+### New modules
+
+* **V9968 and Geo3D** (`v9968/v9968`, `v9968/geo3d`):
+  * V9968: run-time port base (88h cartridge or 98h internal), detection and extended mode, 18-bit VRAM addresses, EPAL palette (`V9968_SetEPALRange`), high-speed commands (HMMV, LMMV, HMMM, LINE, LRMM), SCREEN 8 pages 0-3;
+  * sprite mode 3 (`V9968_SetSpriteMode3`, `V9968_UploadSprites`) with shadows of R#20/R#8, so SP3, EPAL and high-speed mode can be combined. `V9968_SetModeG7` takes the R#20 bits, because openMSX only picks up SP3 when it is set together with Graphic7;
+  * OTIR block output to any V9968/Geo3D port (`V9968_OutBlock`, `V9968_WriteVRAMFast`), also used for the Geo3D vertex, face and pose uploads;
+  * Geo3D (v1 format): detection, view, light, vertices, faces, models, YPAGE, poses (Q2.14), RUN, wait and counters;
+  * sample `s_v9968`, which checks itself by reading the VRAM back.
+* **MnemoSyne-X virtual memory** (`mnemosyne`: `rammapper`, `mnemosyne`, `mnemosyne_persist`):
+  * ported from the MSXgl 1.5 port, under AGPL-3.0 (see `engine/src/mnemosyne/ATTRIBUTION.md`);
+  * fixes `Mnemo_Init` returning 2 on success;
+  * sample `s_mnemo`.
+* **Code banks for MSX-DOS 2** (`dos_bank`, build option `DOSCodeBanks`):
+  * `DOSCodeBanks = n` links the code areas `_BANK1`..`_BANKn` at `n:4000h` and splits the program into `<ProjName>.com` (resident code, 0100h-3FFFh) and `<ProjName>.bnk` (16 KB per bank);
+  * the build stops if the resident code passes 3FFFh, a bank passes 16 KB, or an area is beyond `DOSCodeBanks`. A bank with no code is written empty;
+  * `dos_bank` provides `get_bank`/`set_bank` for SDCC's `__banked` calls (mapper on port FDh), a bank loader through page 2, a bracket for DOS calls made from a bank, and an interrupt hook that is safe while a bank is mapped;
+  * sample `s_dosbank`: nested banked calls, long pointers, 10000 calls with the interrupt calling a bank, and DOS reads from inside a bank.
+
+### Build tool
+
+* **Parallel compilation** (option `CompileJobs`):
+  * `1` compiles one C file at a time (the default, as in the original), `N` compiles N at a time, and `0` uses one per CPU core;
+  * the commands are the same as in a serial build, so the output is byte-identical. Each file's messages are shown in the original order, and the build stops on any error;
+  * the helper `engine/script/js/compile_jobs.js` uses only Node, so it also works on Windows;
+  * on a DOS 2 program with 22 C files at `CompileComplexity = "Ultra"`, the build went from 608 s to 126 s with 16 jobs.
+
+### MSX-DOS startup (`crt0_dos.asm`)
+
+* `_DATA` is cleared at startup: MSX-DOS does not clear the TPA, and C code expects uninitialised globals to be 0.
+* `g_HeapStartAddress` is set at startup instead of having an initial value. With `ForceRamAddr` (for example globals in page 3), the initial value was lost, and the `.COM` image grew up to `ForceRamAddr`.
+* `DOSParseArg` copies its parser to C000h, so it must not be combined with `ForceRamAddr = 0xC000`.
+
+### Tested on
+
+openMSX (the geo3d fork): Panasonic FS-A1GT with the HRA V9968 cartridge (geo3d88), MoonSound and Nextor/MSX-DOS 2, using SDCC 4.6.
+
+
 The purpose of this library is to provide C programmers with the **whole set of functionalities to make a game** with high performance.
 Even though a C program can never be as efficient as a program written entirely in assembler, the goal is to try to get as close as possible.
 
