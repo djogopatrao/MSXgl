@@ -424,6 +424,7 @@ if (DoCompile)
 	{
 		compiler.compile(SrcList[i]);
 	}
+	compiler.flush(); // CompileJobs: the queued files, before their REL are read below
 
 	//=========================================================================
 	// COMPILE MAPPER SEGMENT
@@ -568,6 +569,8 @@ if (DoCompile)
 		if (!pageFound)
 			util.print("No pages code found", PrintDetail);
 	}
+
+	compiler.flush(); // CompileJobs: mapper segments and pages
 
 	if (Target === "LIB")
 	{

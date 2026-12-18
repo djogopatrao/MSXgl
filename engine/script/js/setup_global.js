@@ -351,6 +351,11 @@ global.CompileOpt = "";
 //-- Skip file if compile data (REL) is newer than the source code (boolean)
 global.CompileSkipOld = false;
 
+//-- Number of C files compiled at the same time (number; 1 = one after the other, 0 = one per CPU core).
+//   The commands are the same as a serial build, so the output is identical; messages are shown per file
+//   once the batch ends. Useful with a high CompileComplexity
+global.CompileJobs = 1;
+
 //-- Additionnal link options (string)
 global.LinkOpt = "";
 

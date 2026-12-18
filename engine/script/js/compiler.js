@@ -13,6 +13,9 @@ const path = require('path');
 //-- MSXgl JS libraries
 const util = require("./util.js"); 
 
+//-- C compilations waiting for flush() when CompileJobs is not 1
+const compileQueue = [];
+
 // %~1 - expands %1 //oving any surrounding quotes (")
 // %~f1 - expands %1 to a fully qualified path name
 // %~d1 - expands %1 to a drive letter only
@@ -78,6 +81,17 @@ module.exports.compile = function (file, size, seg)
 
 		let SDCCParam = `-c -mz80 -DTARGET=TARGET_${Target} -DROM_SIZE=${ROMSize} -DMSX_VERSION=MSX_${Machine} -I${ProjDir} -I${LibDir}src -I${LibDir}content -I${ToolsDir} ${AddOpt} ${file} -o ${OutDir}`;
 
+		// Add file to Compile database
+		if (GenCompileDB)
+			CompileDB.push({directory: `${ProjDir}`, command: `"${Compiler}" ${SDCCParam}`, file: `${file}`, output: `${OutDir}${fileName}.rel` });
+
+		if (CompileJobs !== 1)
+		{
+			util.print(`Queue ${file} for SDCC C compiler`, PrintDetail);
+			compileQueue.push({ file: file, cmd: `"${Compiler}" ${SDCCParam}` });
+			return;
+		}
+
 		util.print(`Compiling ${file} using SDCC C compiler...`, PrintHighlight);
 		let err = util.execSync(`"${Compiler}" ${SDCCParam}`);
 		if(err)
@@ -85,10 +99,6 @@ module.exports.compile = function (file, size, seg)
 			util.print(`Compile error! Code: ${err}`, PrintError);
 			process.exit(310);
 		}
-
-		// Add file to Compile database
-		if (GenCompileDB)
-			CompileDB.push({directory: `${ProjDir}`, command: `"${Compiler}" ${SDCCParam}`, file: `${file}`, output: `${OutDir}${fileName}.rel` });
 
 		// Generate dependencies list
 		// err = util.execSync(`${Compiler} -M ${SDCCParam} > ${OutDir}${path.parse(file).name}.dep`);
@@ -127,4 +137,43 @@ module.exports.compile = function (file, size, seg)
 		util.print(`Invalid file format '${fileExt}'!`, PrintError);
 		process.exit(300);
 	}
+}
+//-----------------------------------------------------------------------------
+// Compile the queued C files, CompileJobs at a time (0 = one per CPU core), and
+// wait for all of them. Exits on an error, after showing every file's messages
+// in the queue's order.
+module.exports.flush = function ()
+{
+	if (!compileQueue.length)
+		return;
+	let jobs = (CompileJobs > 0) ? CompileJobs : require('os').cpus().length;
+	util.print(`Compiling ${compileQueue.length} C files using SDCC C compiler, ${jobs} at a time...`, PrintHighlight);
+	const cp = require('child_process');
+	const res = cp.spawnSync(process.execPath, [path.join(__dirname, 'compile_jobs.js'), String(jobs)],
+		{ input: JSON.stringify(compileQueue.map(q => q.cmd)), maxBuffer: 256 * 1024 * 1024 });
+	let results;
+	try { results = JSON.parse(res.stdout.toString()); }
+	catch (e)
+	{
+		util.print(`Parallel compilation failed: ${res.stderr ? res.stderr.toString() : e.message}`, PrintError);
+		process.exit(310);
+	}
+	let failed = 0;
+	for (let i = 0; i < compileQueue.length; i++)
+	{
+		const r = results[i];
+		util.print(`Execute: ${compileQueue[i].cmd}`, PrintDetail);
+		if (r.out.trim())
+			console.log(r.out.trimEnd());
+		if (r.code)
+		{
+			util.print(`Compile error in ${compileQueue[i].file}! Code: ${r.code}`, PrintError);
+			failed = r.code;
+		}
+		else
+			util.print(`${compileQueue[i].file}: success`, PrintSuccess);
+	}
+	compileQueue.length = 0;
+	if (failed)
+		process.exit(310);
 }
