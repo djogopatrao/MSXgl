@@ -79,6 +79,23 @@ void Geo3D_UploadFaces(u8 first, const u8* data, u8 count)
 }
 
 //-----------------------------------------------------------------------------
+void Geo3D_UploadUVs(u8 first, const u8* data, u8 count)
+{
+	Index(GEO3D_R_TEXTURE + 5);			// TADDR: the UV write pointer (face)
+	V9968_Out(DAT(), first);
+	Index(GEO3D_R_UVS);
+	PutBlock(data, (u16)count * GEO3D_UV_SIZE);
+}
+
+//-----------------------------------------------------------------------------
+void Geo3D_SetTexture(u16 texx, u16 texy, u8 tstride)
+{
+	Index(GEO3D_R_TEXTURE);				// TEXX, TEXY, TSTRIDE
+	Put16(texx); Put16(texy);
+	V9968_Out(DAT(), tstride);
+}
+
+//-----------------------------------------------------------------------------
 void Geo3D_SetModel(u8 nvert, u8 nface)
 {
 	u8 p = DAT();

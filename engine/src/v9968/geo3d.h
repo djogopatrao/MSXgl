@@ -112,6 +112,18 @@ void Geo3D_UploadVertices(u8 first, const u8* data, u8 count);
 // Write count faces (11 bytes each) from index first.
 void Geo3D_UploadFaces(u8 first, const u8* data, u8 count);
 
+// Function: Geo3D_UploadUVs
+// Write count UV records (8 bytes each: U0 V0 .. U3 V3 for I0..I3, texels from
+// TEXX/TEXY) from face first (TADDR). Used by faces whose BASE has bit 7 set,
+// in a RUN with GEO3D_CTRL_TEXTURES.
+void Geo3D_UploadUVs(u8 first, const u8* data, u8 count);
+
+// Function: Geo3D_SetTexture
+// Texture origin in VRAM (TEXX 9 bits, TEXY 13 bits: 512 = Graphic7 page 2)
+// and TSTRIDE, the lines between the 7 pre-shaded copies (0 = one copy, no
+// shading). The V9968's LRMM window (R#51-R#58) must cover the texture.
+void Geo3D_SetTexture(u16 texx, u16 texy, u8 tstride);
+
 // Function: Geo3D_SetModel
 // Vertices and faces used by the next RUN (from 0; v1 always starts at 0).
 void Geo3D_SetModel(u8 nvert, u8 nface);
