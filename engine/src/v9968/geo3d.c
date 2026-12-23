@@ -96,6 +96,13 @@ void Geo3D_SetTexture(u16 texx, u16 texy, u8 tstride)
 }
 
 //-----------------------------------------------------------------------------
+void Geo3D_SetLop(u8 lop)
+{
+	Index(GEO3D_R_LIST + 5);			// LOP (after VADDR, EADDR, NVERT, NEDGE, COLOR)
+	V9968_Out(DAT(), lop);
+}
+
+//-----------------------------------------------------------------------------
 void Geo3D_SetModel(u8 nvert, u8 nface)
 {
 	u8 p = DAT();

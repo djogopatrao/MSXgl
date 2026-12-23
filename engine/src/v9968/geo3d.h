@@ -128,6 +128,11 @@ void Geo3D_SetTexture(u16 texx, u16 texy, u8 tstride);
 // Vertices and faces used by the next RUN (from 0; v1 always starts at 0).
 void Geo3D_SetModel(u8 nvert, u8 nface);
 
+// Function: Geo3D_SetLop
+// Logical operation of the faces' draw commands (V9968_LOP_*; SetModel sets
+// IMP): TIMP leaves the colour-0 texels of textured faces unwritten.
+void Geo3D_SetLop(u8 lop);
+
 // Function: Geo3D_SetYPage
 // Value added to every DY: page * 256 in Graphic7.
 void Geo3D_SetYPage(u16 ypage);
