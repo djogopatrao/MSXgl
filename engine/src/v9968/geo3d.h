@@ -93,7 +93,8 @@
 
 // Parts of the module that are built (set them in msxgl_config.h; the
 // SDCC linker takes a module whole, so what is not used still takes space):
-// the v1.0.0 uploads and SetModel, and the v2.0 functions
+// the v1.0.0 uploads and SetModel, and the v2.0 functions (Geo3D_GetAddrBits
+// and Geo3D_SetExtended are always built)
 #ifndef GEO3D_USE_V1
 	#define GEO3D_USE_V1			TRUE
 #endif
@@ -123,7 +124,6 @@ typedef struct
 //   GEO3D_VERSION_1, GEO3D_VERSION_2 or GEO3D_VERSION_NONE
 u8 Geo3D_Detect();
 
-#if GEO3D_USE_V2
 // Function: Geo3D_GetAddrBits
 // Address bits of the model RAMs (XCTRL bits 7-4): 10 (1024 entries), 9 (512)
 // on v2.0; 8 (256) on v1.0.0.
@@ -134,8 +134,6 @@ u8 Geo3D_GetAddrBits();
 // 10 bits and the face and edge streams carry the indices' high bits (the
 // *At functions need it on). Off (reset), v1.0.0's formats.
 void Geo3D_SetExtended(bool on);
-
-#endif
 
 // Function: Geo3D_SetView
 // Projection: focal length, screen centre, near plane, screen size.

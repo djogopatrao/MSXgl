@@ -44,7 +44,6 @@ u8 Geo3D_Detect()
 	return GEO3D_VERSION_NONE;
 }
 
-#if GEO3D_USE_V2
 //-----------------------------------------------------------------------------
 u8 Geo3D_GetAddrBits()
 {
@@ -63,6 +62,7 @@ void Geo3D_SetExtended(bool on)
 	V9968_Out(DAT(), on ? 1 : 0);
 }
 
+#if GEO3D_USE_V2
 //-----------------------------------------------------------------------------
 // A 10-bit value: the low byte at lo, bits 9-8 at hi (indices of the v2.0 window)
 static void Put10(u8 lo, u8 hi, u16 v)
