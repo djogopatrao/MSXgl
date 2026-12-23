@@ -13,7 +13,8 @@ This is [djogopatrao/MSXgl](https://github.com/djogopatrao/MSXgl), branch `custo
   * sprite mode 3 (`V9968_SetSpriteMode3`, `V9968_UploadSprites`) with shadows of R#20/R#8, so SP3, EPAL and high-speed mode can be combined. `V9968_SetModeG7` takes the R#20 bits, because openMSX only picks up SP3 when it is set together with Graphic7;
   * OTIR block output to any V9968/Geo3D port (`V9968_OutBlock`, `V9968_WriteVRAMFast`), also used for the Geo3D vertex, face and pose uploads;
   * Geo3D (v1 format): detection, view, light, vertices, faces, models, YPAGE, poses (Q2.14), RUN, wait and counters;
-  * sample `s_v9968`, which checks itself by reading the VRAM back.
+  * Geo3D v2.0: RAM size (`Geo3D_GetAddrBits`: 512 or 1024 entries), extended mode, 10-bit uploads at any position (`Geo3D_UploadVerticesAt`, `Geo3D_UploadFacesAt`, which takes v1-format faces and adds a vertex base to their indices, `Geo3D_UploadUVsAt`, `Geo3D_UploadEdgesAt`) and RUN ranges (`Geo3D_SetRange`, `Geo3D_SetEdgeRange`). The v1 functions also zero the v2.0 high bits, so they work after v2.0 calls;
+  * samples `s_v9968`, which checks itself by reading the VRAM back, and `s_geo3d2`, which checks the v2.0 registers and that a model resident anywhere draws the same pixels as at 0.
 * **MnemoSyne-X virtual memory** (`mnemosyne`: `rammapper`, `mnemosyne`, `mnemosyne_persist`):
   * ported from the MSXgl 1.5 port, under AGPL-3.0 (see `engine/src/mnemosyne/ATTRIBUTION.md`);
   * fixes `Mnemo_Init` returning 2 on success;
