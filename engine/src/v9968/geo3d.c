@@ -239,6 +239,7 @@ void Geo3D_UploadUVsAt(u16 first, const u8* data, u16 count)
 	PutBlock(data, count * GEO3D_UV_SIZE);
 }
 
+#if GEO3D_USE_EDGES
 //-----------------------------------------------------------------------------
 void Geo3D_UploadEdgesAt(u16 first, const u8* data, u16 count)
 {
@@ -246,6 +247,7 @@ void Geo3D_UploadEdgesAt(u16 first, const u8* data, u16 count)
 	Index(GEO3D_R_EDGES);
 	PutBlock(data, count * GEO3D_EDGE_SIZE_EXT);
 }
+#endif
 
 //-----------------------------------------------------------------------------
 void Geo3D_SetRange(u16 vfirst, u16 nvert, u16 ffirst, u16 nface)
@@ -258,6 +260,7 @@ void Geo3D_SetRange(u16 vfirst, u16 nvert, u16 ffirst, u16 nface)
 	Put10(GEO3D_R_FACELIST + 1, GEO3D_R_NFACE_H, nface);	// NFACE
 }
 
+#if GEO3D_USE_EDGES
 //-----------------------------------------------------------------------------
 void Geo3D_SetEdgeRange(u16 efirst, u16 nedge)
 {
@@ -266,6 +269,7 @@ void Geo3D_SetEdgeRange(u16 efirst, u16 nedge)
 	V9968_Out(p, (u8)efirst); V9968_Out(p, (u8)(efirst >> 8));
 	Put10(GEO3D_R_LIST + 3, GEO3D_R_NEDGE_H, nedge);	// NEDGE
 }
+#endif
 
 #endif
 

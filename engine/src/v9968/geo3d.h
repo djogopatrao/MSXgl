@@ -101,6 +101,9 @@
 #ifndef GEO3D_USE_V2
 	#define GEO3D_USE_V2			TRUE
 #endif
+#ifndef GEO3D_USE_EDGES					// the v2.0 edge functions (with GEO3D_USE_V2)
+	#define GEO3D_USE_EDGES			TRUE
+#endif
 
 //=============================================================================
 // TYPES
@@ -189,20 +192,22 @@ void Geo3D_UploadFacesAt(u16 first, const u8* data, u16 count, u16 vbase);
 // v2.0: write count UV records from face first (TADDR, TADDR_H).
 void Geo3D_UploadUVsAt(u16 first, const u8* data, u16 count);
 
-// Function: Geo3D_UploadEdgesAt
-// v2.0, extended mode: write count edges (3 bytes each, already in the
-// extended format) from edge first.
-void Geo3D_UploadEdgesAt(u16 first, const u8* data, u16 count);
-
 // Function: Geo3D_SetRange
 // v2.0: the next RUN transforms nvert vertices from vfirst and draws nface
 // faces from ffirst (each range wraps at the end of its RAM). nvert = 0 keeps
 // the projections left by earlier RUNs. The LOP is not changed.
 void Geo3D_SetRange(u16 vfirst, u16 nvert, u16 ffirst, u16 nface);
 
+#if GEO3D_USE_EDGES
+// Function: Geo3D_UploadEdgesAt
+// v2.0, extended mode: write count edges (3 bytes each, already in the
+// extended format) from edge first.
+void Geo3D_UploadEdgesAt(u16 first, const u8* data, u16 count);
+
 // Function: Geo3D_SetEdgeRange
 // v2.0: the next edge RUN draws nedge edges from efirst.
 void Geo3D_SetEdgeRange(u16 efirst, u16 nedge);
+#endif
 
 #endif
 
