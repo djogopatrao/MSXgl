@@ -224,6 +224,7 @@ void V9968_SetWriteAddress(u32 addr)
 	EnableInterrupt();
 }
 
+#if V9968_USE_VRAM_RW
 //-----------------------------------------------------------------------------
 void V9968_SetReadAddress(u32 addr)
 {
@@ -231,7 +232,9 @@ void V9968_SetReadAddress(u32 addr)
 	SetAddress(addr, 0x00);
 	EnableInterrupt();
 }
+#endif
 
+#if V9968_USE_VRAM_RW
 //-----------------------------------------------------------------------------
 void V9968_WriteVRAM(const u8* src, u32 dest, u16 count)
 {
@@ -240,6 +243,7 @@ void V9968_WriteVRAM(const u8* src, u32 dest, u16 count)
 	while (count--)
 		V9968_Out(p, *src++);
 }
+#endif
 
 //-----------------------------------------------------------------------------
 // Block output with OTIR: parameters in statics (set by the C wrappers)
@@ -285,6 +289,7 @@ void V9968_WriteVRAMFast(const u8* src, u32 dest, u16 count)
 	V9968_OutBlock(g_V9968_Port, src, count);
 }
 
+#if V9968_USE_VRAM_RW
 //-----------------------------------------------------------------------------
 void V9968_FillVRAM(u8 value, u32 dest, u16 count)
 {
@@ -293,7 +298,9 @@ void V9968_FillVRAM(u8 value, u32 dest, u16 count)
 	while (count--)
 		V9968_Out(p, value);
 }
+#endif
 
+#if V9968_USE_VRAM_RW
 //-----------------------------------------------------------------------------
 void V9968_ReadVRAM(u32 src, u8* dest, u16 count)
 {
@@ -302,13 +309,16 @@ void V9968_ReadVRAM(u32 src, u8* dest, u16 count)
 	while (count--)
 		*dest++ = V9968_In(p);
 }
+#endif
 
+#if V9968_USE_VRAM_RW
 //-----------------------------------------------------------------------------
 u8 V9968_Peek(u32 addr)
 {
 	V9968_SetReadAddress(addr);
 	return V9968_In(DATA());
 }
+#endif
 
 //=============================================================================
 // COMMANDS
@@ -347,12 +357,15 @@ void V9968_CommandHMMV(u16 dx, u16 dy, u16 nx, u16 ny, u8 color)
 	CommandFromDX(dx, dy, nx, ny, color, 0, V9968_CMD_HMMV);
 }
 
+#if V9968_USE_COPY_CMDS
 //-----------------------------------------------------------------------------
 void V9968_CommandLMMV(u16 dx, u16 dy, u16 nx, u16 ny, u8 color, u8 lop)
 {
 	CommandFromDX(dx, dy, nx, ny, color, 0, V9968_CMD_LMMV | lop);
 }
+#endif
 
+#if V9968_USE_COPY_CMDS
 //-----------------------------------------------------------------------------
 void V9968_CommandHMMM(u16 sx, u16 sy, u16 dx, u16 dy, u16 nx, u16 ny)
 {
@@ -367,6 +380,7 @@ void V9968_CommandHMMM(u16 sx, u16 sy, u16 dx, u16 dy, u16 nx, u16 ny)
 	V9968_Out(p, V9968_CMD_HMMM);
 	EnableInterrupt();
 }
+#endif
 
 //-----------------------------------------------------------------------------
 void V9968_CommandLINE(u16 x0, u16 y0, u16 x1, u16 y1, u8 color, u8 lop)

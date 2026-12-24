@@ -36,6 +36,17 @@
 
 #include "core.h"
 
+// Parts of the module that are built (set them in msxgl_config.h; the SDCC
+// linker takes a module whole): the CPU's VRAM read and write helpers
+// (WriteVRAM, FillVRAM, ReadVRAM, Peek, PeekG7, SetReadAddress) and the HMMM
+// and LMMV commands
+#ifndef V9968_USE_VRAM_RW
+	#define V9968_USE_VRAM_RW		TRUE
+#endif
+#ifndef V9968_USE_COPY_CMDS
+	#define V9968_USE_COPY_CMDS		TRUE
+#endif
+
 //=============================================================================
 // DEFINES
 //=============================================================================
@@ -211,12 +222,16 @@ void V9968_UploadSprites(u32 sat, const V9968_Sprite3* planes, u8 count);
 // Function: V9968_SetWriteAddress
 void V9968_SetWriteAddress(u32 addr);
 
+#if V9968_USE_VRAM_RW
 // Function: V9968_SetReadAddress
 void V9968_SetReadAddress(u32 addr);
+#endif
 
+#if V9968_USE_VRAM_RW
 // Function: V9968_WriteVRAM
 // Copy RAM to VRAM.
 void V9968_WriteVRAM(const u8* src, u32 dest, u16 count);
+#endif
 
 // Function: V9968_OutBlock
 // Send count bytes to an I/O port with OTIR (any V9968 or Geo3D port).
@@ -226,22 +241,30 @@ void V9968_OutBlock(u8 port, const u8* src, u16 count);
 // Copy RAM to VRAM with OTIR (no interrupt guard on the data writes).
 void V9968_WriteVRAMFast(const u8* src, u32 dest, u16 count);
 
+#if V9968_USE_VRAM_RW
 // Function: V9968_FillVRAM
 void V9968_FillVRAM(u8 value, u32 dest, u16 count);
+#endif
 
+#if V9968_USE_VRAM_RW
 // Function: V9968_ReadVRAM
 // Copy VRAM to RAM.
 void V9968_ReadVRAM(u32 src, u8* dest, u16 count);
+#endif
 
+#if V9968_USE_VRAM_RW
 // Function: V9968_Peek
 // Read one VRAM byte.
 u8 V9968_Peek(u32 addr);
+#endif
 
+#if V9968_USE_VRAM_RW
 // Function: V9968_PeekG7
 // Read one Graphic7 pixel in command coordinates (y 0-1023).
 inline u8 V9968_PeekG7(u16 x, u16 y) { return V9968_Peek(((u32)y << 8) + x); }
 
 // Group: Commands (coordinates in command space: Graphic7 y = 0-1023)
+#endif
 
 // Function: V9968_IsCommandBusy
 // TRUE while a command runs (S#2 CE).
@@ -254,13 +277,17 @@ void V9968_WaitCommand();
 // Fill a rectangle (byte unit).
 void V9968_CommandHMMV(u16 dx, u16 dy, u16 nx, u16 ny, u8 color);
 
+#if V9968_USE_COPY_CMDS
 // Function: V9968_CommandLMMV
 // Fill a rectangle (pixel unit, with logical operation).
 void V9968_CommandLMMV(u16 dx, u16 dy, u16 nx, u16 ny, u8 color, u8 lop);
+#endif
 
+#if V9968_USE_COPY_CMDS
 // Function: V9968_CommandHMMM
 // Copy a rectangle (byte unit).
 void V9968_CommandHMMM(u16 sx, u16 sy, u16 dx, u16 dy, u16 nx, u16 ny);
+#endif
 
 // Function: V9968_CommandLINE
 // Draw a line from (x0, y0) to (x1, y1).
