@@ -117,7 +117,7 @@ void FillPalette(RGBQUAD* inPal, u32* outPal, ExportParameters* param)
 			outPal[idx++] = 0;
 		for (i32 c = 0; c < param->palInCount; c++)
 			outPal[idx++] = ReducePaletteColor(param->palInput[c], param);
-		for (i32 c = 0; c < param->palOutCount; c++)
+		for (i32 c = 0; (c < param->palOutCount) && (idx < param->palOffset + param->palOutCount); c++) // Only the exported entries are filled
 		{
 			u32 col = ((u32*)inPal)[c];
 			if (!IsColorInPalette(col, outPal, idx))
@@ -140,7 +140,7 @@ void FillPalette(RGBQUAD* inPal, u32* outPal, ExportParameters* param)
 u8 ConvertComponent(u8 val, const PaletteMod* mod)
 {
 	f32 c = 127.5f + ((f32)val - 127.5f) * ((f32)mod->contrast / 100.f);
-	c = (u8)(c * ((f32)mod->scale / 100.f));
+	c = c * ((f32)mod->scale / 100.f); // Not truncated before the bounds check
 	if (c < 0.f)
 		return 0;
 	if (c > 255.f)
@@ -150,13 +150,13 @@ u8 ConvertComponent(u8 val, const PaletteMod* mod)
 
 //-----------------------------------------------------------------------------
 //
-void ExportPalette(ExportParameters* param, ExporterInterface* exp, const PaletteMod* mod)
+void ExportPalette(ExportParameters* param, ExporterImg* exp, const PaletteMod* mod)
 {
-	char strData[BUFFER_SIZE];
+	std::string strData;
 	if (mod)
-		sprintf(strData, "%s_palette_mod%i", param->tabName.c_str(), mod->id);
+		strData = MSX::Format("%s_palette_mod%i", param->tabName.c_str(), mod->id);
 	else
-		sprintf(strData, "%s_palette", param->tabName.c_str());
+		strData = MSX::Format("%s_palette", param->tabName.c_str());
 	if (param->pal24)
 	{
 		exp->WriteTableBegin(TABLE_U8, strData, "Custom palette | Format: [x:3|R:5] [x:3|G:5] [x:3|B:5] (v9990)");
@@ -175,7 +175,7 @@ void ExportPalette(ExportParameters* param, ExporterInterface* exp, const Palett
 			exp->Write1ByteData(color.R >> 3);
 			exp->Write1ByteData(color.G >> 3);
 			exp->Write1ByteData(color.B >> 3);
-			sprintf(strData, "[%2i] #%06X", i, CustomPalette[i]);
+			strData = MSX::Format("[%2i] #%06X", i, CustomPalette[i]);
 			exp->WriteCommentLine(strData);
 		}
 	}
@@ -195,11 +195,112 @@ void ExportPalette(ExportParameters* param, ExporterInterface* exp, const Palett
 			}
 			u8 c1 = ((color.R >> 5) << 4) + (color.B >> 5);
 			u8 c2 = (color.G >> 5);
-			sprintf(strData, "[%2i] #%06X", i, CustomPalette[i]);
+			strData = MSX::Format("[%2i] #%06X", i, CustomPalette[i]);
 			exp->Write2BytesLine(u8(c1), u8(c2), strData);
 		}
 	}
 	exp->WriteTableEnd("");
+}
+
+//-----------------------------------------------------------------------------
+// Prepare the palette of the palette color modes (input, custom or partial palette in CustomPalette)
+// The palette is generated from the whole image, or from the [left, top, right, bottom] area with --palcrop
+// bReduceColor: image colors are already reduced to the palette precision
+bool PreparePalette(FIBITMAP* dib32, ExportParameters* param, u32 transRGB, bool bReduceColor, i32 left, i32 top, i32 right, i32 bottom)
+{
+	// Get custom palette for 16 colors mode
+	if ((param->palType == PALETTE_Input) || (param->palType == PALETTE_Partial))
+	{
+		for (i32 i = 0; i < param->palInCount; i++)
+			CustomPalette[i] = (param->palType == PALETTE_Partial) ? ReducePaletteColor(param->palInput[i], param) : ColorRGB(param->palInput[i], param);
+	}
+	
+	// Custom palette for palette color modes
+	if (IsPaletteColorMode(param->colorMode) && ((param->palType == PALETTE_Custom) || (param->palType == PALETTE_Partial)))
+	{
+		i32 inNum = (param->palType == PALETTE_Partial) ? param->palInCount : 0;
+		RGBQUAD* inPal = (param->palType == PALETTE_Partial) ? (RGBQUAD*)CustomPalette : NULL;
+
+		// Generate the palette from the whole image (default) or only from the exported area
+		FIBITMAP* dibArea = param->bPalCrop ? FreeImage_Copy(dib32, left, top, right, bottom) : FreeImage_Clone(dib32);
+		if (dibArea == NULL)
+		{
+			printf("Error: Fail to crop image for palette generation!\n");
+			return false;
+		}
+		FIBITMAP* dibSource = GetPaletteSourceImage(dibArea, param, transRGB);
+		FreeImage_Unload(dibArea);
+		dibArea = dibSource;
+		if (dibArea == NULL)
+		{
+			printf("Error: Fail to prepare image for palette generation!\n");
+			return false;
+		}
+		i32 quantCount = (param->palType == PALETTE_Custom) ? param->palOffset + param->palOutCount - GetFirstColorIndex(param) : param->palOutCount;
+		FIBITMAP* dibPal = FreeImage_ColorQuantizeEx(dibArea, FIQ_LFPQUANT, quantCount, inNum, inPal); // Try Lossless Fast Pseudo-Quantization algorithm (if there are 15 colors or less)
+		bool bLossless = (dibPal != NULL);
+		if (dibPal == NULL)
+		{
+			FIBITMAP* dib24 = FreeImage_ConvertTo24Bits(dibArea);
+			if (dib24 == NULL)
+			{
+				printf("Error: Fail to convert image to 24-bit colors for palette generation!\n");
+				FreeImage_Unload(dibArea);
+				return false;
+			}
+			FreeImage_Unload(dibArea);
+			dibArea = dib24;
+			dibPal = FreeImage_ColorQuantizeEx(dibArea, FIQ_NNQUANT, quantCount, inNum, inPal); // Else, use Efficient Statistical Computations for Optimal Color Quantization
+		}
+		FreeImage_Unload(dibArea);
+		if (dibPal == NULL)
+		{
+			printf("Error: Fail to quantize image colors!\n");
+			return false;
+		}
+		RGBQUAD* pal = FreeImage_GetPalette(dibPal);
+		if (bLossless) // Clear unused entries (they contain FreeImage default grayscale palette)
+		{
+			bool bUsed[256] = {};
+			for (u32 y = 0; y < FreeImage_GetHeight(dibPal); y++)
+			{
+				const BYTE* line = FreeImage_GetScanLine(dibPal, y);
+				for (u32 x = 0; x < FreeImage_GetWidth(dibPal); x++)
+					bUsed[line[x]] = true;
+			}
+			for (i32 c = 0; c < quantCount; c++)
+				if (!bUsed[c])
+					((u32*)pal)[c] = 0;
+		}
+		FillPalette(pal, CustomPalette, param);
+		FreeImage_Unload(dibPal);
+
+		// Palette generation can create new colors, so reduce them and remove the ones that would be identical on the VDP
+		if (param->pal24 || !bReduceColor)
+		{
+			i32 first = GetFirstColorIndex(param);
+			for (i32 i = first; i < param->palOffset + param->palOutCount; i++)
+			{
+				CustomPalette[i] = ReducePaletteColor(CustomPalette[i], param);
+				if (IsColorInPalette(CustomPalette[i], CustomPalette + first, i - first))
+					CustomPalette[i] = 0;
+			}
+		}
+	}
+	return true;
+}
+
+//-----------------------------------------------------------------------------
+// Export the palette tables (input, custom or partial palette, and their modified versions)
+void ExportPalettes(ExportParameters* param, ExporterImg* exp)
+{
+	if (IsPaletteColorMode(param->colorMode) && ((param->palType == PALETTE_Custom) || (param->palType == PALETTE_Partial) || (param->palType == PALETTE_Input)))
+	{
+		ExportPalette(param, exp, NULL);
+
+		for (u32 i = 0; i < param->palMod.size(); i++) // Modified palette
+			ExportPalette(param, exp, &param->palMod[i]);
+	}
 }
 
 //-----------------------------------------------------------------------------
@@ -209,7 +310,7 @@ u8 GetPaletteIndex(u32 rgb, ExportParameters* param, u32 transRGB)
 	if (param->bUseTrans && (rgb == transRGB))
 		return 0;
 	i32 first = GetFirstColorIndex(param);
-	return GetNearestColorIndex(rgb, GetPalette(param), param->palOffset + param->palOutCount - first, first);
+	return GetNearestColorIndex(rgb, GetPalette(param), param->palOffset + param->palOutCount - first, first, param->colorDist);
 }
 
 //-----------------------------------------------------------------------------
@@ -390,18 +491,32 @@ void EncodeYJK(const u32* pixels, ExportParameters* param, u32 transRGB, u8* out
 }
 
 //-----------------------------------------------------------------------------
+// Round the crop bounds to the pixels that share a byte (1, 2 and 4-bit) or a chrominance (YJK)
+void RoundCropX(i32& minX, i32& maxX, const ExportParameters* param)
+{
+	i32 align = (param->bpc == 1) ? 8 : (param->bpc == 2) ? 4 : (param->bpc == 4) ? 2 : IsYJKColorMode(param->colorMode) ? 4 : 1;
+	if (align > 1)
+	{
+		minX &= 0xFF & ~(align - 1); // Round down (8-bit value)
+		maxX |= align - 1;           // Round up
+	}
+}
+
+//-----------------------------------------------------------------------------
 // Export bitmap image
-bool ExportBitmap(ExportParameters * param, ExporterInterface * exp)
+bool ExportBitmap(ExportParameters * param, ExporterImg * exp)
 {
 	FIBITMAP *dib32;
 	i32 i, j, nx, ny, bit, minX, maxX, minY, maxY;
 	RGB24 c24;
 	GRB16 c16;
 	u8 c2, c4, byte = 0;
-	char strData[BUFFER_SIZE];
+	std::string strData;
 	bool bReduceColor = !param->pal24 && !IsYJKColorMode(param->colorMode) && (param->colorMode != COLORMODE_RGB16); // 16-bit RGB and YJK/YUV modes need full precision source colors
 	u32 transRGB = 0x00FFFFFF & (bReduceColor ? ColorRGB(param->transColor, param) : param->transColor);
-	std::vector<u16> sprtAddr;
+	u32 blackRGB = 0x00FFFFFF & (bReduceColor ? ColorRGB(0, param) : 0); // Black after color reduction (used by 1-bit mode without transparency)
+	const u32 NO_ENTRY = 0xFFFFFFFF; // Skipped empty image (written as MSXi_NO_ENTRY in the index)
+	std::vector<u32> sprtAddr;
 
 	dib32 = GetPreparedImage(param->inFile.c_str(), param); // open and load the file using the default load option
 	if (dib32 == NULL)
@@ -416,6 +531,9 @@ bool ExportBitmap(ExportParameters * param, ExporterInterface * exp)
 	i32 scanWidth = FreeImage_GetPitch(dib32);
 	std::vector<BYTE> rawData((size_t)scanWidth * imageY);
 	FreeImage_ConvertToRawBits(rawData.data(), dib32, scanWidth, 32, FI_RGBA_RED_MASK, FI_RGBA_GREEN_MASK, FI_RGBA_BLUE_MASK, TRUE);
+	std::vector<BYTE> srcData; // Source colors (for palette dithering)
+	if (IsPaletteColorMode(param->colorMode) && (param->dither != DITHER_None))
+		srcData = rawData;
 
 	if (bReduceColor) // convert image for use with 9-bit palette
 	{
@@ -451,6 +569,13 @@ bool ExportBitmap(ExportParameters * param, ExporterInterface * exp)
 		FreeImage_Unload(dib32);
 		return false;
 	}
+	std::string why = GetCompressorIncompatibility(param->comp, *param); // Block size is only known here when the whole image is exported
+	if (!why.empty())
+	{
+		printf("Error: %s compressor can't be used (%s).\n", GetCompressorName(param->comp, true), why.c_str());
+		FreeImage_Unload(dib32);
+		return false;
+	}
 	i64 right = (i64)param->posX + ((i64)param->numX - 1) * ((i64)param->sizeX + param->gapX) + param->sizeX;
 	i64 bottom = (i64)param->posY + ((i64)param->numY - 1) * ((i64)param->sizeY + param->gapY) + param->sizeY;
 	if ((param->posX < 0) || (param->posY < 0) || (param->sizeX <= 0) || (param->sizeY <= 0) ||
@@ -462,6 +587,13 @@ bool ExportBitmap(ExportParameters * param, ExporterInterface * exp)
 		return false;
 	}
 
+	// Get a pixel of the current block (nx, ny) in RGB 24 bits
+	auto GetBlockPixel = [&](i32 x, i32 y) -> u32
+	{
+		i32 pixel = param->posX + x + (nx * (param->sizeX + param->gapX)) + ((param->posY + y + (ny * (param->sizeY + param->gapY))) * imageX);
+		return 0xFFFFFF & ((u32*)rawData.data())[pixel];
+	};
+
 	// Index 0 is reserved for transparent pixels, so at least one other color is needed
 	if (IsPaletteColorMode(param->colorMode) && param->bUseTrans && (param->palOffset == 0) && (param->palOutCount < 2))
 	{
@@ -470,88 +602,24 @@ bool ExportBitmap(ExportParameters * param, ExporterInterface * exp)
 		return false;
 	}
 
-	// Get custom palette for 16 colors mode
-	if ((param->palType == PALETTE_Input) || (param->palType == PALETTE_Partial))
+	// Get the palette of palette color modes
+	if (!PreparePalette(dib32, param, transRGB, bReduceColor, param->posX, param->posY, (i32)right, (i32)bottom))
 	{
-		for (i32 i = 0; i < param->palInCount; i++)
-			CustomPalette[i] = (param->palType == PALETTE_Partial) ? ReducePaletteColor(param->palInput[i], param) : ColorRGB(param->palInput[i], param);
+		FreeImage_Unload(dib32);
+		return false;
 	}
-	
-	// Custom palette for palette color modes
-	if (IsPaletteColorMode(param->colorMode) && ((param->palType == PALETTE_Custom) || (param->palType == PALETTE_Partial)))
+
+	// Dithering of palette color modes (from the source colors, before their reduction)
+	if (IsPaletteColorMode(param->colorMode) && (param->dither != DITHER_None))
 	{
-		i32 inNum = (param->palType == PALETTE_Partial) ? param->palInCount : 0;
-		RGBQUAD* inPal = (param->palType == PALETTE_Partial) ? (RGBQUAD*)CustomPalette : NULL;
-
-		// Generate the palette from the whole image (default) or only from the exported area
-		FIBITMAP* dibArea = param->bPalCrop ? FreeImage_Copy(dib32, param->posX, param->posY, (i32)right, (i32)bottom) : FreeImage_Clone(dib32);
-		if (dibArea == NULL)
-		{
-			printf("Error: Fail to crop image for palette generation!\n");
-			FreeImage_Unload(dib32);
-			return false;
-		}
-		FIBITMAP* dibSource = GetPaletteSourceImage(dibArea, param, transRGB);
-		FreeImage_Unload(dibArea);
-		dibArea = dibSource;
-		if (dibArea == NULL)
-		{
-			printf("Error: Fail to prepare image for palette generation!\n");
-			FreeImage_Unload(dib32);
-			return false;
-		}
-		i32 quantCount = (param->palType == PALETTE_Custom) ? param->palOffset + param->palOutCount - GetFirstColorIndex(param) : param->palOutCount;
-		FIBITMAP* dibPal = FreeImage_ColorQuantizeEx(dibArea, FIQ_LFPQUANT, quantCount, inNum, inPal); // Try Lossless Fast Pseudo-Quantization algorithm (if there are 15 colors or less)
-		bool bLossless = (dibPal != NULL);
-		if (dibPal == NULL)
-		{
-			FIBITMAP* dib24 = FreeImage_ConvertTo24Bits(dibArea);
-			if (dib24 == NULL)
-			{
-				printf("Error: Fail to convert image to 24-bit colors for palette generation!\n");
-				FreeImage_Unload(dibArea);
-				FreeImage_Unload(dib32);
-				return false;
-			}
-			FreeImage_Unload(dibArea);
-			dibArea = dib24;
-			dibPal = FreeImage_ColorQuantizeEx(dibArea, FIQ_NNQUANT, quantCount, inNum, inPal); // Else, use Efficient Statistical Computations for Optimal Color Quantization
-		}
-		FreeImage_Unload(dibArea);
-		if (dibPal == NULL)
-		{
-			printf("Error: Fail to quantize image colors!\n");
-			FreeImage_Unload(dib32);
-			return false;
-		}
-		RGBQUAD* pal = FreeImage_GetPalette(dibPal);
-		if (bLossless) // Clear unused entries (they contain FreeImage default grayscale palette)
-		{
-			bool bUsed[256] = {};
-			for (u32 y = 0; y < FreeImage_GetHeight(dibPal); y++)
-			{
-				const BYTE* line = FreeImage_GetScanLine(dibPal, y);
-				for (u32 x = 0; x < FreeImage_GetWidth(dibPal); x++)
-					bUsed[line[x]] = true;
-			}
-			for (i32 c = 0; c < quantCount; c++)
-				if (!bUsed[c])
-					((u32*)pal)[c] = 0;
-		}
-		FillPalette(pal, CustomPalette, param);
-		FreeImage_Unload(dibPal);
-
-		// Palette generation can create new colors, so reduce them and remove the ones that would be identical on the VDP
-		if (param->pal24 || !bReduceColor)
-		{
-			i32 first = GetFirstColorIndex(param);
-			for (i32 i = first; i < param->palOffset + param->palOutCount; i++)
-			{
-				CustomPalette[i] = ReducePaletteColor(CustomPalette[i], param);
-				if (IsColorInPalette(CustomPalette[i], CustomPalette + first, i - first))
-					CustomPalette[i] = 0;
-			}
-		}
+		u32* src = (u32*)srcData.data();
+		u32* dst = (u32*)rawData.data();
+		i32 first = GetFirstColorIndex(param);
+		u32 srcTrans = 0xFFFFFF & param->transColor;
+		DitherToPalette(src, imageX, imageY, GetPalette(param), first, param->palOffset + param->palOutCount - first, param->dither, param->colorDist, param->bUseTrans, srcTrans);
+		for (i32 i = 0; i < imageX * imageY; i++)
+			if (!param->bUseTrans || ((src[i] & 0xFFFFFF) != srcTrans)) // Transparent pixels keep their (reduced) color
+				dst[i] = src[i];
 	}
 
 	// Apply dithering for 2 color mode
@@ -580,13 +648,14 @@ bool ExportBitmap(ExportParameters * param, ExporterInterface * exp)
 
 	if (param->bAddHeader)
 	{
-		sprintf(strData, "%s_header", param->tabName.c_str());
+		strData = MSX::Format("%s_header", param->tabName.c_str());
 		exp->WriteTableBegin(TABLE_Header, strData, "Header table");
 
 		exp->Write2WordsLine((u16)param->sizeX, (u16)param->sizeY, "Sprite size (X Y)");
 		exp->Write2WordsLine((u16)param->numX, (u16)param->numY, "Sprite count (X Y)");
 		exp->Write1ByteLine((u8)param->bpc, "Bits per color");
-		exp->Write1ByteLine((u8)param->comp, "Compressor");
+		static_assert((MSX::COMPRESS_Crop_Mask | MSX::COMPRESS_RLE_Mask) <= 0xFF, "MSXi compressor ID must fit in 8 bits");
+		exp->Write1ByteLine((u8)param->comp, "Compressor"); // Only MSXi compressors are allowed in bitmap mode
 		exp->Write1ByteLine(param->bSkipEmpty ? 1 : 0, "Skip empty");
 
 		exp->WriteTableEnd("");
@@ -604,10 +673,9 @@ bool ExportBitmap(ExportParameters * param, ExporterInterface * exp)
 		exp->WriteCommentLine("Font header data");
 		exp->Write1ByteLine((u8)((8 << 4) + (param->sizeY & 0x0F)), "Data size [x|y]");
 		exp->Write1ByteLine((u8)(((param->fontX & 0x0F) << 4) + (param->fontY & 0x0F)), "Font size [x|y]");
-		sprintf(strData, "First character ASCII code (%c)", param->fontFirst);
-		exp->Write1ByteLine((u8)param->fontFirst, strData);
-		sprintf(strData, "Last character ASCII code (%c)", param->fontLast);
-		exp->Write1ByteLine((u8)param->fontLast, strData);
+		auto CharName = [](c8 c) { u8 v = (u8)c; return ((v >= 32) && (v < 127)) ? MSX::Format("%c", v) : MSX::Format("0x%02X", v); }; // Only printable ASCII in comments
+		exp->Write1ByteLine((u8)param->fontFirst, "First character ASCII code (" + CharName(param->fontFirst) + ")");
+		exp->Write1ByteLine((u8)param->fontLast, "Last character ASCII code (" + CharName(param->fontLast) + ")");
 	}
 
 	// BLOAD header
@@ -656,7 +724,7 @@ bool ExportBitmap(ExportParameters * param, ExporterInterface * exp)
 	{
 		for (nx = 0; nx < param->numX; nx++)
 		{
-			sprtAddr[nx + (ny * param->numX)] = (u16)exp->GetTotalBytes();
+			sprtAddr[nx + (ny * param->numX)] = exp->GetTotalBytes();
 
 			// Print sprite header
 			exp->WriteSpriteHeader(nx + (ny * param->numX));
@@ -682,8 +750,7 @@ bool ExportBitmap(ExportParameters * param, ExporterInterface * exp)
 				{
 					for (i = 0; i < param->sizeX; i++)
 					{
-						i32 pixel = param->posX + i + (nx * (param->sizeX + param->gapX)) + ((param->posY + j + (ny * (param->sizeY + param->gapY))) * imageX);
-						u32 rgb = 0xFFFFFF & ((u32*)rawData.data())[pixel];
+						u32 rgb = GetBlockPixel(i, j);
 
 						if (param->comp == MSX::COMPRESS_RLE0) // Transparency color Run-length encoding
 						{
@@ -737,10 +804,10 @@ bool ExportBitmap(ExportParameters * param, ExporterInterface * exp)
 							exp->Write1ByteData((u8)hashTable[k].length);
 							if (param->bpc == 4) // 4-bit index color palette
 							{
-								u8 byte;
+								u8 byte = 0;
 								for (u32 l = 0; l < hashTable[k].data.size(); l++)
 								{
-									u32 rgb = hashTable[k].color;
+									u32 rgb = hashTable[k].data[l];
 									c4 = GetPaletteIndex(rgb, param, transRGB);
 									if (l & 0x1)
 										byte |= c4; // Second pixel use lower bits
@@ -825,8 +892,7 @@ bool ExportBitmap(ExportParameters * param, ExporterInterface * exp)
 					{
 						for (i = 0; i < param->sizeX; i++)
 						{
-							i32 pixel = param->posX + i + (nx * (param->sizeX + param->gapX)) + ((param->posY + j + (ny * (param->sizeY + param->gapY))) * imageX);
-							u32 rgb = 0xFFFFFF & ((u32*)rawData.data())[pixel];
+							u32 rgb = GetBlockPixel(i, j);
 							if (rgb != transRGB)
 							{
 								if (param->comp & MSX::COMPRESS_Crop_Mask)
@@ -850,7 +916,7 @@ bool ExportBitmap(ExportParameters * param, ExporterInterface * exp)
 					{
 						if (param->bSkipEmpty)
 						{
-							sprtAddr[nx + (ny * param->numX)] = MSXi_NO_ENTRY;
+							sprtAddr[nx + (ny * param->numX)] = NO_ENTRY;
 							continue;
 						}
 						else if (param->comp & MSX::COMPRESS_Crop_Mask)
@@ -860,26 +926,7 @@ bool ExportBitmap(ExportParameters * param, ExporterInterface * exp)
 					// Sprite header
 					if ((param->comp & MSX::COMPRESS_Crop_Mask))
 					{
-						if (param->bpc == 1) // 1-bit black & white
-						{
-							minX &= 0xF8;	 // Round down 8
-							maxX |= 0x07;	 // Round up 8
-						}
-						else if (param->bpc == 2) // 2-bit index color palette
-						{
-							minX &= 0xFC;	 // Round down 4
-							maxX |= 0x03;	 // Round up 4
-						}
-						else if (param->bpc == 4) // 4-bit index color palette
-						{
-							minX &= 0xFE;	 // Round down 2
-							maxX |= 0x01;	 // Round up 2
-						}
-						else if (IsYJKColorMode(param->colorMode)) // 4 pixels share the same chrominance
-						{
-							minX &= 0xFC;	 // Round down 4
-							maxX |= 0x03;	 // Round up 4
-						}
+						RoundCropX(minX, maxX, param);
 
 						if (param->comp == MSX::COMPRESS_Crop16)
 						{
@@ -932,8 +979,7 @@ bool ExportBitmap(ExportParameters * param, ExporterInterface * exp)
 							maxX = 0;
 							for (i = 0; i < param->sizeX; i++)
 							{
-								i32 pixel = param->posX + i + (nx * (param->sizeX + param->gapX)) + ((param->posY + j + (ny * (param->sizeY + param->gapY))) * imageX);
-								u32 rgb = 0xFFFFFF & ((u32*)rawData.data())[pixel];
+								u32 rgb = GetBlockPixel(i, j);
 								if (rgb  != transRGB)
 								{
 									if (i < minX)
@@ -942,26 +988,7 @@ bool ExportBitmap(ExportParameters * param, ExporterInterface * exp)
 										maxX = i;
 								}
 							}
-							if (param->bpc == 1) // 1-bit black & white
-							{
-								minX &= 0xF8;	 // Round down 8
-								maxX |= 0x07;	 // Round up 8
-							}
-							else if (param->bpc == 2) // 2-bit index color palette
-							{
-								minX &= 0xFC;	 // Round down 4
-								maxX |= 0x03;	 // Round up 4
-							}
-							else if (param->bpc == 4) // 4-bit index color palette
-							{
-								minX &= 0xFE;	 // Round down 2
-								maxX |= 0x01;	 // Round up 2
-							}
-							else if (IsYJKColorMode(param->colorMode)) // 4 pixels share the same chrominance
-							{
-								minX &= 0xFC;	 // Round down 4
-								maxX |= 0x03;	 // Round up 4
-							}
+							RoundCropX(minX, maxX, param);
 
 							// Add row range info
 							if (param->comp == MSX::COMPRESS_CropLine16)
@@ -990,10 +1017,9 @@ bool ExportBitmap(ExportParameters * param, ExporterInterface * exp)
 						{
 							for (i = minX; i <= maxX; i += 4)
 							{
-								i32 pixel = param->posX + i + (nx * (param->sizeX + param->gapX)) + ((param->posY + j + (ny * (param->sizeY + param->gapY))) * imageX);
 								u32 rgb[4];
 								for (i32 p = 0; p < 4; p++)
-									rgb[p] = 0xFFFFFF & ((u32*)rawData.data())[pixel + p];
+									rgb[p] = GetBlockPixel(i + p, j);
 								u8 data[4];
 								EncodeYJK(rgb, param, transRGB, data);
 								for (i32 p = 0; p < 4; p++)
@@ -1006,8 +1032,7 @@ bool ExportBitmap(ExportParameters * param, ExporterInterface * exp)
 						{
 							if ((i >= minX) && (i <= maxX))
 							{
-								i32 pixel = param->posX + i + (nx * (param->sizeX + param->gapX)) + ((param->posY + j + (ny * (param->sizeY + param->gapY))) * imageX);
-								u32 rgb = 0xFFFFFF & ((u32*)rawData.data())[pixel];
+								u32 rgb = GetBlockPixel(i, j);
 								//-----------------------------------------------------------------
 								if (param->bpc == 16) // 16-bit GBR color
 								{
@@ -1061,7 +1086,7 @@ bool ExportBitmap(ExportParameters * param, ExporterInterface * exp)
 								//-----------------------------------------------------------------
 								else if (param->bpc == 1) // Black & white
 								{
-									bit = pixel & 0x7;
+									bit = i & 0x7; // Bit position in the block line (minX is a multiple of 8)
 									if (param->bUseTrans)
 									{
 										if (rgb != transRGB) // All non-transparent color are 1
@@ -1069,10 +1094,10 @@ bool ExportBitmap(ExportParameters * param, ExporterInterface * exp)
 									}
 									else
 									{
-										if (rgb != 0) // All non-black color are 1
+										if (rgb != blackRGB) // All non-black color are 1
 											byte |= 1 << (7 - bit);
 									}
-									if (((pixel & 0x7) == 0x7) || (i == maxX))
+									if ((bit == 0x7) || (i == maxX))
 									{
 										exp->Write8BitsData(byte);
 										byte = 0;
@@ -1086,7 +1111,7 @@ bool ExportBitmap(ExportParameters * param, ExporterInterface * exp)
 			}
 		}
 	}
-	sprintf(strData, "Total size : %i bytes", exp->GetTotalBytes());
+	strData = MSX::Format("Total size : %i bytes", exp->GetTotalBytes());
 	exp->WriteTableEnd(strData);
 
 	//-------------------------------------------------------------------------
@@ -1094,25 +1119,27 @@ bool ExportBitmap(ExportParameters * param, ExporterInterface * exp)
 
 	if (param->bAddIndex)
 	{
-		sprintf(strData, "%s_index", param->tabName.c_str());
-		exp->WriteTableBegin(TABLE_U16, strData, "Images index");
-		for (i32 i = 0; i < (i32)sprtAddr.size(); i++)
+		// Offsets are 16-bit, and MSXi_NO_ENTRY (0x8000) marks the skipped images: a real offset must not reach it
+		u32 maxOffset = param->bSkipEmpty ? MSXi_NO_ENTRY - 1 : 0xFFFF;
+		for (u32 addr : sprtAddr)
 		{
-			exp->Write1WordLine(sprtAddr[i], "");
+			if ((addr != NO_ENTRY) && (addr > maxOffset))
+			{
+				printf("Error: Image offset %u doesn't fit in the 16-bit index (max %u%s). Split the image in several exports.\n", addr, maxOffset, param->bSkipEmpty ? ", 0x8000 marks the skipped images" : "");
+				return false;
+			}
 		}
+		strData = MSX::Format("%s_index", param->tabName.c_str());
+		exp->WriteTableBegin(TABLE_U16, strData, "Images index");
+		for (u32 addr : sprtAddr)
+			exp->Write1WordLine((u16)((addr == NO_ENTRY) ? MSXi_NO_ENTRY : addr), "");
 		exp->WriteTableEnd("");
 	}
 
 	//-------------------------------------------------------------------------
 	// PALETTE TABLE
 
-	if (IsPaletteColorMode(param->colorMode) && ((param->palType == PALETTE_Custom) || (param->palType == PALETTE_Partial) || (param->palType == PALETTE_Input)))
-	{
-		ExportPalette(param, exp, NULL);
-
-		for (u32 i = 0; i < param->palMod.size(); i++) // Modified palette
-			ExportPalette(param, exp, &param->palMod[i]);
-	}
+	ExportPalettes(param, exp);
 
 	// Write file
 	bool bSaved = exp->Export();

@@ -124,21 +124,18 @@ struct lVGM_Line
 };
 
 // Exporter recording each line (for replay detection)
-class ExporterRecord : public MSX::ExporterInterface
+class ExporterRecord : public MSX::Exporter
 {
 public:
 	std::vector<lVGM_Line> Lines;
 
-	virtual void AddReturn() {}
-	virtual void AddComment(std::string comment = "") {}
-	virtual void StartSection(std::string name, u8 size = MSX::DATASIZE_8bits, std::string comment = "") { Sections.push_back(MSX::ExportSection()); }
-	virtual void EndSection(std::string comment = "") {}
-	virtual void StartLine() { Lines.push_back(lVGM_Line()); }
-	virtual void AddByte(u8 data) { Lines.back().Data.push_back(data); Sections.back().Size++; }
-	virtual void AddWord(u16 data) { AddByte((u8)data); AddByte((u8)(data >> 8)); }
-	virtual void AddDouble(u32 data) { AddWord((u16)data); AddWord((u16)(data >> 16)); }
-	virtual void EndLine(std::string comment = "") { Lines.back().Comment = comment; }
-	virtual bool Export(std::string filename) const { return true; }
+	ExporterRecord() { Config.Target = MSX::EXPORT_None; }
+
+	virtual void AddComment(const std::string&) {}
+	virtual void AddBlankLine() {}
+	virtual void BeginLine() { MSX::Exporter::BeginLine(); Lines.push_back(lVGM_Line()); }
+	virtual void Add(u32 value) { MSX::Exporter::Add(value); Lines.back().Data.push_back((u8)value); }
+	virtual void EndLine(const std::string& comment = "", bool bits = false) { MSX::Exporter::EndLine(comment, bits); Lines.back().Comment = comment; }
 };
 
 // Literal line already exported
@@ -165,7 +162,8 @@ u8 lVGM_CheckRegOPNA(u16 reg);
 //=============================================================================
 
 // VGM variables
-const VGM_Header*       g_VGM_Header;
+VGM_Header              g_VGM_HeaderCopy; // Copy of the source header (fields after the end of the actual header are 0)
+const VGM_Header*       g_VGM_Header = &g_VGM_HeaderCopy;
 const u8*               g_VGM_Pointer;
 const u8*               g_VGM_Loop;
 u16                     g_VGM_Wait;
@@ -311,7 +309,7 @@ u16 CountIncSequence(std::vector<lVGM_Chunk>::iterator& chunk, bool& bUnique, u1
 //-----------------------------------------------------------------------------
 // Check if adding 'size' bytes would cross a data segment boundary (when split option is set)
 // If so, add an end-of-segment notification followed by padding up to the next segment
-void CheckSplit(MSX::ExporterInterface* exp, u16 size)
+void CheckSplit(MSX::Exporter* exp, u16 size)
 {
 	if (g_lVGM_Split)
 	{
@@ -319,39 +317,42 @@ void CheckSplit(MSX::ExporterInterface* exp, u16 size)
 		u32 targetSize = curSize + size + 2;
 		if ((targetSize / g_lVGM_Split) > (curSize / g_lVGM_Split))
 		{
-			exp->AddByteList(std::vector<u8>{ LVGM_OP_NOTIFY, 0x00 }, "======== End of data segment");
+			exp->AddLine(std::vector<u8>{ LVGM_OP_NOTIFY, 0x00 }, "======== End of data segment");
 			u32 padding = (g_lVGM_Split - (exp->GetTotalSize() % g_lVGM_Split)) % g_lVGM_Split; // No padding if the notification ends exactly at the segment end
-			loopx(padding)
-				exp->AddByteLine(0x00, "Padding");
+			if (padding)
+			{
+				exp->AddComment(MSX::Format("Padding (%u bytes)", padding));
+				exp->Fill(0x00, padding);
+			}
 		}
 	}
 }
 
 //-----------------------------------------------------------------------------
 // Export a single byte (with segment split check)
-void AddByte(MSX::ExporterInterface* exp, u8 value, std::string comment = "")
+void AddByte(MSX::Exporter* exp, u8 value, std::string comment = "")
 {
 	CheckSplit(exp, 1);
 
-	exp->AddByteLine(value, comment);
+	exp->AddLine(std::vector<u8>{ value }, comment);
 }
 
 //-----------------------------------------------------------------------------
 // Export a list of bytes on a single line (with segment split check)
-void AddList(MSX::ExporterInterface* exp, std::vector<u8> list, std::string comment = "")
+void AddList(MSX::Exporter* exp, std::vector<u8> list, std::string comment = "")
 {
 	CheckSplit(exp, (u8)list.size());
 
-	exp->AddByteList(list, comment);
+	exp->AddLine(list, comment);
 }
 
 //-----------------------------------------------------------------------------
 // Export a register sequence: opcode, optional first register number, then the values of 'count' consecutive chunks
-void AddSequence(MSX::ExporterInterface* exp, std::vector<lVGM_Chunk>::iterator& chunk, u16 count, u8 code, std::string comment = "", bool addReg = false)
+void AddSequence(MSX::Exporter* exp, std::vector<lVGM_Chunk>::iterator& chunk, u16 count, u8 code, std::string comment = "", bool addReg = false)
 {
 	CheckSplit(exp, addReg ? count + 2 : count + 1);
 
-	exp->StartLine();
+	exp->BeginLine();
 	exp->AddByte(code);
 
 	if (addReg)
@@ -371,7 +372,7 @@ void AddSequence(MSX::ExporterInterface* exp, std::vector<lVGM_Chunk>::iterator&
 //-----------------------------------------------------------------------------
 // Export a PSG (AY-3-8910) register write chunk (1st or 2nd PSG)
 // Uses the most common value shortcut (Dn) and 4-bit packed opcodes when possible
-void ExportPSG(MSX::ExporterInterface* exp, std::vector<lVGM_Chunk>::iterator& chunk)
+void ExportPSG(MSX::Exporter* exp, std::vector<lVGM_Chunk>::iterator& chunk)
 {
 	assert(chunk->Type == LVGM_CHUNK_REG);
 	assert((chunk->Chip == LVGM_CHIP_PSG) || (chunk->Chip == LVGM_CHIP_PSG2));
@@ -458,7 +459,7 @@ void ExportPSG(MSX::ExporterInterface* exp, std::vector<lVGM_Chunk>::iterator& c
 //-----------------------------------------------------------------------------
 // Export an OPLL (YM2413) register write chunk
 // Detects register sequences (instrument, channel groups, generic 3-7 registers) and advances 'chunk' accordingly
-void ExportOPLL(MSX::ExporterInterface* exp, std::vector<lVGM_Chunk>::iterator& chunk)
+void ExportOPLL(MSX::Exporter* exp, std::vector<lVGM_Chunk>::iterator& chunk)
 {
 	assert(chunk->Type == LVGM_CHUNK_REG);
 	assert(chunk->Chip == LVGM_CHIP_OPLL);
@@ -557,7 +558,7 @@ void ExportOPLL(MSX::ExporterInterface* exp, std::vector<lVGM_Chunk>::iterator& 
 	
 //-----------------------------------------------------------------------------
 // Export an OPL1 (Y8950) register write chunk (raw register/value pair)
-void ExportOPL1(MSX::ExporterInterface* exp, std::vector<lVGM_Chunk>::iterator& chunk)
+void ExportOPL1(MSX::Exporter* exp, std::vector<lVGM_Chunk>::iterator& chunk)
 {
 	assert(chunk->Type == LVGM_CHUNK_REG);
 	assert(chunk->Chip == LVGM_CHIP_OPL1);
@@ -588,7 +589,7 @@ void ExportOPL1(MSX::ExporterInterface* exp, std::vector<lVGM_Chunk>::iterator& 
 //-----------------------------------------------------------------------------
 // Export an SCC (K051649) register write chunk
 // Detects full waveform (32 bytes) and generic 3-18 registers sequences and advances 'chunk' accordingly
-void ExportSCC(MSX::ExporterInterface* exp, std::vector<lVGM_Chunk>::iterator& chunk)
+void ExportSCC(MSX::Exporter* exp, std::vector<lVGM_Chunk>::iterator& chunk)
 {
 	assert(chunk->Type == LVGM_CHUNK_REG);
 	assert(chunk->Chip == LVGM_CHIP_SCC);
@@ -664,7 +665,7 @@ void ExportSCC(MSX::ExporterInterface* exp, std::vector<lVGM_Chunk>::iterator& c
 
 //-----------------------------------------------------------------------------
 // Export an SCC+ (K052539) register write chunk (raw port/register/value)
-void ExportSCCI(MSX::ExporterInterface* exp, std::vector<lVGM_Chunk>::iterator& chunk)
+void ExportSCCI(MSX::Exporter* exp, std::vector<lVGM_Chunk>::iterator& chunk)
 {
 	if (g_lVGM_CurChip != LVGM_CHIP_SCCI)
 	{
@@ -679,7 +680,7 @@ void ExportSCCI(MSX::ExporterInterface* exp, std::vector<lVGM_Chunk>::iterator& 
 //-----------------------------------------------------------------------------
 // Export OPL4 (YMF278B) register write chunks
 // Consecutive writes to the same part are grouped in a single block: xx {rr vv}[n+1] with xx = [pp nnnnnn] (pp: part, n+1: number of pairs)
-void ExportOPL4(MSX::ExporterInterface* exp, std::vector<lVGM_Chunk>::iterator& chunk)
+void ExportOPL4(MSX::Exporter* exp, std::vector<lVGM_Chunk>::iterator& chunk)
 {
 	assert(chunk->Type == LVGM_CHUNK_REG);
 	assert(chunk->Chip == LVGM_CHIP_OPL4);
@@ -722,7 +723,7 @@ void ExportOPL4(MSX::ExporterInterface* exp, std::vector<lVGM_Chunk>::iterator& 
 // Export an OPL4 (YMF278B) wave data block chunk: DF aa aa aa nn nn data[nnnn+1] (24-bit address and 16-bit size, LSB first)
 // The chunk holds the whole VGM data block (Register: address bits 23-16, Value: address bits 15-0)
 // Data is split in several DF blocks to fill each segment up to its end
-void ExportOPL4Data(MSX::ExporterInterface* exp, std::vector<lVGM_Chunk>::iterator& chunk)
+void ExportOPL4Data(MSX::Exporter* exp, std::vector<lVGM_Chunk>::iterator& chunk)
 {
 	assert(chunk->Type == LVGM_CHUNK_DATA);
 	assert(chunk->Chip == LVGM_CHIP_OPL4);
@@ -755,11 +756,11 @@ void ExportOPL4Data(MSX::ExporterInterface* exp, std::vector<lVGM_Chunk>::iterat
 		CheckSplit(exp, (u16)(header + piece));
 		u32 a = addr + ofs;
 		u32 n = piece - 1;
-		exp->AddByteList(std::vector<u8>{ LVGM_OP_OPL4_DATA, (u8)a, (u8)(a >> 8), (u8)(a >> 16), (u8)n, (u8)(n >> 8) }, MSX::Format("DF aa aa aa nn nn => Wave data (addr:%06Xh size:%i)", a, piece));
+		exp->AddLine(std::vector<u8>{ LVGM_OP_OPL4_DATA, (u8)a, (u8)(a >> 8), (u8)(a >> 16), (u8)n, (u8)(n >> 8) }, MSX::Format("DF aa aa aa nn nn => Wave data (addr:%06Xh size:%i)", a, piece));
 		for (u32 i = 0; i < piece; i += 16)
 		{
 			std::vector<u8> line(chunk->Data.begin() + ofs + i, chunk->Data.begin() + ofs + std::min<u32>(i + 16, piece));
-			exp->AddByteList(line);
+			exp->AddLine(line);
 		}
 		ofs += piece;
 	}
@@ -767,7 +768,7 @@ void ExportOPL4Data(MSX::ExporterInterface* exp, std::vector<lVGM_Chunk>::iterat
 
 //-----------------------------------------------------------------------------
 // Export an OPNA (YM2608) register write chunk (raw port/register/value)
-void ExportOPNA(MSX::ExporterInterface* exp, std::vector<lVGM_Chunk>::iterator& chunk)
+void ExportOPNA(MSX::Exporter* exp, std::vector<lVGM_Chunk>::iterator& chunk)
 {
 	assert(chunk->Type == LVGM_CHUNK_REG);
 	assert(chunk->Chip == LVGM_CHIP_OPNA);
@@ -809,7 +810,7 @@ void ExportOPNA(MSX::ExporterInterface* exp, std::vector<lVGM_Chunk>::iterator& 
 
 //-----------------------------------------------------------------------------
 // Export an OPNA (YM2608) ADPCM data block chunk (BD aa aa nn data[(nn+1)*4])
-void ExportOPNAData(MSX::ExporterInterface* exp, std::vector<lVGM_Chunk>::iterator& chunk)
+void ExportOPNAData(MSX::Exporter* exp, std::vector<lVGM_Chunk>::iterator& chunk)
 {
 	assert(chunk->Type == LVGM_CHUNK_DATA);
 	assert(chunk->Chip == LVGM_CHIP_OPNA);
@@ -824,11 +825,11 @@ void ExportOPNAData(MSX::ExporterInterface* exp, std::vector<lVGM_Chunk>::iterat
 
 	u8 units = (u8)(chunk->Data.size() / 4);
 	CheckSplit(exp, (u16)(4 + chunk->Data.size()));
-	exp->AddByteList(std::vector<u8>{ 0xBD, (u8)chunk->Value, (u8)(chunk->Value >> 8), (u8)(units - 1) }, MSX::Format("BD aa aa nn => ADPCM data (addr:%04Xh size:%i)", chunk->Value, units));
+	exp->AddLine(std::vector<u8>{ 0xBD, (u8)chunk->Value, (u8)(chunk->Value >> 8), (u8)(units - 1) }, MSX::Format("BD aa aa nn => ADPCM data (addr:%04Xh size:%i)", chunk->Value, units));
 	for (u32 i = 0; i < chunk->Data.size(); i += 16)
 	{
 		std::vector<u8> line(chunk->Data.begin() + i, chunk->Data.begin() + std::min<u32>(i + 16, (u32)chunk->Data.size()));
-		exp->AddByteList(line);
+		exp->AddLine(line);
 	}
 }
 
@@ -888,7 +889,7 @@ u32 FindReplay(const std::vector<lVGM_Line>& lines, u32 cur, const std::vector<l
 //-----------------------------------------------------------------------------
 // Export recorded lines, replacing repeated data with replay opcode (FB nn dddd)
 // Replayed data only contains literal lines (no nested replay)
-void ExportReplay(MSX::ExporterInterface* exp, std::vector<lVGM_Line>& lines)
+void ExportReplay(MSX::Exporter* exp, std::vector<lVGM_Line>& lines)
 {
 	std::vector<lVGM_Literal> hist;
 	std::map<std::vector<u8>, std::vector<u32>> map;
@@ -925,7 +926,7 @@ void ExportReplay(MSX::ExporterInterface* exp, std::vector<lVGM_Line>& lines)
 		if (cnt)
 		{
 			u32 dist = exp->GetTotalSize() - src;
-			exp->AddByteList(std::vector<u8>{ LVGM_OP_REPLAY, (u8)(size - LVGM_REPLAY_MIN), (u8)dist, (u8)(dist >> 8) }, MSX::Format("FB nn dddd => Replay %i bytes (-%i)", size, dist));
+			exp->AddLine(std::vector<u8>{ LVGM_OP_REPLAY, (u8)(size - LVGM_REPLAY_MIN), (u8)dist, (u8)(dist >> 8) }, MSX::Format("FB nn dddd => Replay %i bytes (-%i)", size, dist));
 			i += cnt;
 		}
 		else
@@ -937,7 +938,7 @@ void ExportReplay(MSX::ExporterInterface* exp, std::vector<lVGM_Line>& lines)
 				hist.push_back({ i, exp->GetTotalSize() });
 				map[line.Data].push_back((u32)hist.size() - 1);
 			}
-			exp->AddByteList(line.Data, line.Comment);
+			exp->AddLine(line.Data, line.Comment);
 			i++;
 		}
 	}
@@ -1227,29 +1228,102 @@ bool ShouldExport(u8 chip, u8 port, u8 reg, u8 val)
 }
 
 //-----------------------------------------------------------------------------
+// Size of the VGM commands, by range of command bytes (command byte included; data block size is added to the given size)
+struct VGM_CommandSize
+{
+	u8 First; // First command byte of the range
+	u8 Last;  // Last command byte of the range
+	u8 Size;  // Size of the command
+};
+
+const VGM_CommandSize g_VGM_CommandSize[] =
+{
+	{ 0x30, 0x3F, 2 },  // dd             | Second chip of 0x50-0x5F
+	{ 0x40, 0x4E, 3 },  // aa dd          | Mikey, K007232...
+	{ 0x4F, 0x50, 2 },  // dd             | Game Gear PSG stereo, SN76489
+	{ 0x51, 0x5F, 3 },  // aa dd          | YM2413, YM2203, YM2608, Y8950, YM3812, YMF262...
+	{ 0x61, 0x61, 3 },  // nn nn          | Wait n samples
+	{ 0x62, 0x63, 1 },  //                | Wait 1/60s or 1/50s
+	{ 0x66, 0x66, 1 },  //                | End of sound data
+	{ 0x67, 0x67, 7 },  // 66 tt ss ss ss ss data[ss] | Data block
+	{ 0x68, 0x68, 12 }, // 66 cc oo oo oo dd dd dd ss ss ss | PCM RAM write
+	{ 0x70, 0x8F, 1 },  //                | Wait n+1 samples, YM2612 DAC write and wait
+	{ 0x90, 0x91, 5 },  // ss tt pp cc    | DAC stream setup and data
+	{ 0x92, 0x92, 6 },  // ss ff ff ff ff | DAC stream frequency
+	{ 0x93, 0x93, 11 }, // ss aa aa aa aa mm ll ll ll ll | DAC stream start
+	{ 0x94, 0x94, 2 },  // ss             | DAC stream stop
+	{ 0x95, 0x95, 5 },  // ss bb bb ff    | DAC stream fast start
+	{ 0xA0, 0xBF, 3 },  // aa dd          | AY8910, second chip of 0x5x...
+	{ 0xC0, 0xDF, 4 },  // pp aa dd       | YMF278B, SCC...
+	{ 0xE0, 0xFF, 5 },  // dd dd dd dd    | PCM seek...
+};
+
+//-----------------------------------------------------------------------------
+// Read a 32-bit little-endian value
+u32 ReadVGM32(const u8* ptr)
+{
+	return (u32)ptr[0] | ((u32)ptr[1] << 8) | ((u32)ptr[2] << 16) | ((u32)ptr[3] << 24);
+}
+
+//-----------------------------------------------------------------------------
+// Get the size of the VGM command at 'ptr' (command byte included). 'avail' is the number of bytes available from 'ptr'.
+// Unknown commands have a size of 1.
+u32 GetVGMCommandSize(const u8* ptr, u32 avail)
+{
+	u8 cmd = *ptr;
+	for (const VGM_CommandSize& c : g_VGM_CommandSize)
+	{
+		if ((cmd >= c.First) && (cmd <= c.Last))
+		{
+			if ((cmd == VGM_CMD_BLOCK) && (avail >= c.Size))
+				return c.Size + (ReadVGM32(ptr + 3) & 0x7FFFFFFF);
+			return c.Size;
+		}
+	}
+	return 1;
+}
+
+//-----------------------------------------------------------------------------
 // Convert VGM data to lVGM format and export it through the given exporter
 // Parse the VGM commands into a chunk list (register writes, frame waits, loop and end markers), then encode each chunk
 // Returns false if the input is not a valid VGM or if no supported chip is found
-bool ExportlVGM(std::string name, MSX::ExporterInterface* exp, const std::vector<u8>& data)
+bool ExportlVGM(std::string name, MSX::Exporter* exp, const std::vector<u8>& data)
 {
-	g_VGM_Header = (const VGM_Header*)&data[0];
-
-	if ((u32)g_VGM_Header->Ident != (u32)VGM_IDENT)
+	// Check the header ident and data position (offsets are relative to their own field)
+	const u32 VGM_HEADER_MIN = 0x40; // Header size of the versions before 1.50
+	u32 ident = (data.size() >= VGM_HEADER_MIN) ? ReadVGM32(&data[0]) : 0;
+	if (ident != (u32)VGM_IDENT)
 	{
 		printf("Error: VGM header expected, but not found!\n");
 		return false;
 	}
-
-	g_VGM_Pointer = (const u8*)&g_VGM_Header->Data_offset;
-	g_VGM_Pointer += g_VGM_Header->Data_offset;
-
-	if (g_VGM_Header->Loop_offset)
+	u32 version = ReadVGM32(&data[0x08]);
+	u32 dataOffset = (version >= 0x0150) ? ReadVGM32(&data[0x34]) : 0; // Before 1.50, the field is not defined and data always start at 0x40
+	dataOffset = dataOffset ? 0x34 + dataOffset : VGM_HEADER_MIN;
+	if ((dataOffset < VGM_HEADER_MIN) || (dataOffset > data.size()))
 	{
-		g_VGM_Loop = (const u8*)&g_VGM_Header->Loop_offset;
-		g_VGM_Loop += g_VGM_Header->Loop_offset;
+		printf("Error: Invalid VGM data offset! (0x%X)\n", dataOffset);
+		return false;
 	}
-	else
-		g_VGM_Loop = 0;
+
+	// Copy the header: the fields after the end of the actual header (data offset) are 0
+	memset(&g_VGM_HeaderCopy, 0, sizeof(g_VGM_HeaderCopy));
+	memcpy(&g_VGM_HeaderCopy, &data[0], std::min<size_t>(dataOffset, sizeof(g_VGM_HeaderCopy)));
+
+	g_VGM_Pointer = &data[0] + dataOffset;
+
+	g_VGM_Loop = 0;
+	if (g_VGM_HeaderCopy.Loop_offset)
+	{
+		u32 loopOffset = 0x1C + g_VGM_HeaderCopy.Loop_offset;
+		if ((loopOffset >= dataOffset) && (loopOffset < data.size()))
+			g_VGM_Loop = &data[0] + loopOffset;
+		else
+		{
+			printf("Warning: Invalid VGM loop offset (0x%X)! Loop ignored.\n", loopOffset);
+			g_VGM_HeaderCopy.Loop_offset = 0;
+		}
+	}
 
 	g_VGM_Wait = 0;
 
@@ -1301,6 +1375,15 @@ bool ExportlVGM(std::string name, MSX::ExporterInterface* exp, const std::vector
 		if (g_VGM_Pointer >= dataEnd)
 		{
 			printf("Warning: End of VGM data reached without end command!\n");
+			chunkList.push_back(lVGM_Chunk(LVGM_CHUNK_END));
+			break;
+		}
+
+		// Check that the whole command is in the input data
+		u32 avail = (u32)(dataEnd - g_VGM_Pointer);
+		if (GetVGMCommandSize(g_VGM_Pointer, avail) > avail)
+		{
+			printf("Warning: Truncated VGM command at the end of the data! %02x\n", *g_VGM_Pointer);
 			chunkList.push_back(lVGM_Chunk(LVGM_CHUNK_END));
 			break;
 		}
@@ -1507,13 +1590,13 @@ bool ExportlVGM(std::string name, MSX::ExporterInterface* exp, const std::vector
 		else if (*g_VGM_Pointer == VGM_CMD_BLOCK) // Data block: 0x67 0x66 tt ss ss ss ss data[ss]
 		{
 			u8 type = g_VGM_Pointer[2];
-			u32 size = *(u32*)(g_VGM_Pointer + 3) & 0x7FFFFFFF;
+			u32 size = ReadVGM32(g_VGM_Pointer + 3) & 0x7FFFFFFF;
 			switch (type)
 			{
 			case VGM_BLOCK_YM2608: // YM2608/OPNA DELTA-T ROM data
 				if ((detect.Devices & LVGM_CHIP_OPNA) && (size > 8)) // YM2608 DELTA-T (ADPCM-B) memory image: rr rr rr rr (memory size) aa aa aa aa (start address) data[ss-8]
 				{
-					u32 start = *(u32*)(g_VGM_Pointer + 11);
+					u32 start = ReadVGM32(g_VGM_Pointer + 11);
 					const u8* src = g_VGM_Pointer + 15;
 					u32 len = size - 8;
 					if (start & 3)
@@ -1537,7 +1620,7 @@ bool ExportlVGM(std::string name, MSX::ExporterInterface* exp, const std::vector
 			case VGM_BLOCK_YMF278B: // YMF278B/OPL4 RAM data
 				if ((detect.Devices & LVGM_CHIP_OPL4) && (size > 8)) // YMF278B RAM image: rr rr rr rr (memory size) aa aa aa aa (start address) data[ss-8]
 				{
-					u32 start = (LVGM_OPL4_RAM_BASE + *(u32*)(g_VGM_Pointer + 11)) & 0x3FFFFF; // VGM start address is relative to the RAM start (22-bit address)
+					u32 start = (LVGM_OPL4_RAM_BASE + ReadVGM32(g_VGM_Pointer + 11)) & 0x3FFFFF; // VGM start address is relative to the RAM start (22-bit address)
 					const u8* src = g_VGM_Pointer + 15;
 					lVGM_Chunk chunk(LVGM_CHUNK_DATA, LVGM_CHIP_OPL4, VGM_PORT_OPL4_WAVE, (u8)(start >> 16), (u16)start);
 					chunk.Data.assign(src, src + size - 8);
@@ -1607,7 +1690,7 @@ bool ExportlVGM(std::string name, MSX::ExporterInterface* exp, const std::vector
 
 	//............................................................................
 	// Start export
-	exp->StartSection(name);
+	exp->BeginTable(name);
 
 	// Add header
 	if (g_lVGM_AddHeader)
@@ -1652,13 +1735,15 @@ bool ExportlVGM(std::string name, MSX::ExporterInterface* exp, const std::vector
 
 	// With replay, record lines without segment split (done at the second pass)
 	ExporterRecord rec;
-	MSX::ExporterDummy dummy;
-	MSX::ExporterInterface* out = exp;
+	MSX::ExporterConfig dummyCfg;
+	dummyCfg.Target = MSX::EXPORT_None;
+	MSX::Exporter dummy(dummyCfg); // Only used to discard data
+	MSX::Exporter* out = exp;
 	u32 split = g_lVGM_Split;
 	if (g_lVGM_Replay)
 	{
-		rec.StartSection(name);
-		dummy.StartSection(name);
+		rec.BeginTable(name);
+		dummy.BeginTable(name);
 		out = &rec;
 		g_lVGM_Split = 0;
 	}
@@ -1700,7 +1785,7 @@ bool ExportlVGM(std::string name, MSX::ExporterInterface* exp, const std::vector
 
 		case LVGM_CHUNK_DATA:
 		{
-			MSX::ExporterInterface* dataOut = out;
+			MSX::Exporter* dataOut = out;
 			if (g_lVGM_Replay) // Deferred to the second pass (size depends on segment split)
 			{
 				lVGM_Line line;
@@ -1775,7 +1860,7 @@ bool ExportlVGM(std::string name, MSX::ExporterInterface* exp, const std::vector
 	}
 
 	// Close section
-	exp->EndSection();
+	exp->EndTable();
 
 	return true;
 }

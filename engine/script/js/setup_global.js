@@ -218,7 +218,10 @@ global.Machine = "1";
 //   - ROM_NEO16        .rom    NEO-16: 16 KB segments for a total of 1 MB to 64 MB
 //   - ROM_YAMANOOTO    .rom    Yamanooto: 8 KB segments for a total up to 8 MB
 //   - ROM_ASCII16X     .rom    ASCII16-X: 16 KB segments for a total up to 64 MB
-//   - RAW              .bin    Raw binary code and data to be compiled at a given address
+//   - ROM_POPOLON      .rom    Popolon SCC (Game/Developer edition): 8 KB segments for a total up to 16 MB
+//   - DOS2_MAPPER      .rom    MSX-DOS 2 launcher to RAM mapper (program starting at 4000h)
+//   - RAW              .bin    Raw binary code and data to be compiled at a given address (alias: DRIVER). Requires ForceCodeAddr
+//   - SLL              .sll    Static Linked Library to be loaded at a given address. Requires ForceCodeAddr
 //   - LIB              .lib    C library to be included in other project
 global.Target = "ROM_32K";
 
@@ -349,7 +352,7 @@ global.CompileComplexity = "Default";
 global.CompileOpt = "";
 
 //-- Skip file if compile data (REL) is newer than the source code (boolean)
-global.CompileSkipOld = false;
+global.CompileSkipOld = true;
 
 //-- Number of C files compiled at the same time (number; 1 = one after the other, 0 = one per CPU core).
 //   The commands are the same as a serial build, so the output is identical; messages are shown per file

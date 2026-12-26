@@ -30,8 +30,6 @@
 struct ChunkSC0
 {
 	u8 Pattern[8];
-	u8 Coverage;
-	u8 Usage;
 
 	// Check if chunks are equals
 	bool IsEqual(ChunkSC0& chunk)
@@ -40,20 +38,6 @@ struct ChunkSC0
 			if (chunk.Pattern[i] != Pattern[i])
 				return false;
 		return true;
-	}
-
-	// Compute chunk information
-	void Compute()
-	{
-		Coverage = 0;
-		loop(i, 8)
-		{
-			loop(j, 8)
-			{
-				if (Pattern[i] & (1 << j))
-					Coverage++;
-			}
-		}
 	}
 
 	// Return empty chunk
@@ -82,14 +66,9 @@ u16 GetChunkIdSC0(std::vector<ChunkSC0>& list, ChunkSC0& chunk, ExportParameters
 	for (u32 i = 0; i < list.size(); i++)
 	{
 		if (list[i].IsEqual(chunk))
-		{
-			list[i].Usage++;
 			return i;
-		}
 	}
 
-	chunk.Usage = 1;
-	chunk.Compute();
 	list.push_back(chunk);
 	
 	return (u16)list.size() - 1;
@@ -97,7 +76,7 @@ u16 GetChunkIdSC0(std::vector<ChunkSC0>& list, ChunkSC0& chunk, ExportParameters
 
 //-----------------------------------------------------------------------------
 // Export TEXT image
-bool ExportText(ExportParameters* param, ExporterInterface* exp)
+bool ExportText(ExportParameters* param, ExporterImg* exp)
 {
 	//-------------------------------------------------------------------------
 	// Prepare image
@@ -109,15 +88,19 @@ bool ExportText(ExportParameters* param, ExporterInterface* exp)
 		return false;
 	}
 	// Get 2 colors image
-	if (param->dither == DITHER_None)
+	FIBITMAP* dib1 = (param->dither == DITHER_None) ? FreeImage_Threshold(dib32, 192) : FreeImage_Dither(dib32, (FREE_IMAGE_DITHER)param->dither);
+	FreeImage_Unload(dib32);
+	if (dib1 == NULL)
 	{
-		FIBITMAP* dib1 = FreeImage_Threshold(dib32, 192);
-		dib32 = FreeImage_ConvertTo32Bits(dib1);
+		printf("Error: Fail to convert image to 2 colors\n");
+		return false;
 	}
-	else
+	dib32 = FreeImage_ConvertTo32Bits(dib1);
+	FreeImage_Unload(dib1);
+	if (dib32 == NULL)
 	{
-		FIBITMAP* dib1 = FreeImage_Dither(dib32, (FREE_IMAGE_DITHER)param->dither);
-		dib32 = FreeImage_ConvertTo32Bits(dib1);
+		printf("Error: Fail to convert 2 colors image to 32-bit\n");
+		return false;
 	}
 
 	// Get 32-bit raw datas
@@ -135,6 +118,8 @@ bool ExportText(ExportParameters* param, ExporterInterface* exp)
 		param->sizeX = imageX;
 		param->sizeY = imageY;
 	}
+	if (!CheckImageRect("Text area", param->posX, param->posY, param->sizeX, param->sizeY, imageX, imageY))
+		return false;
 
 	// File header
 	exp->WriteHeader();
@@ -172,9 +157,10 @@ bool ExportText(ExportParameters* param, ExporterInterface* exp)
 	//-------------------------------------------------------------------------
 	// Analyze and prepare for export
 
-	if (chunkList.size() > 256)
+	if (chunkList.size() + param->offset > 256)
 	{
-		printf("Warning: Image needs more than 256 patterns (needed patterns: %i).\n", (i32)chunkList.size());
+		printf("Error: Image needs more than 256 patterns (needed patterns: %i, offset: %i).\n", (i32)chunkList.size(), param->offset);
+		return false;
 	}
 
 	std::vector<u8> layoutTableU8;
@@ -189,10 +175,8 @@ bool ExportText(ExportParameters* param, ExporterInterface* exp)
 	{
 		exp->WriteTableBegin(TABLE_U8, param->tabName + "_Names", "Names Table");
 
-		if (param->bTilesCompressNames && param->comp == MSX::COMPRESS_RLEp)
-			ExportRLEp(param, exp, layoutTableU8);
-		else if (param->bTilesCompressNames && param->comp == MSX::COMPRESS_Pletter)
-			ExportPletter(param, exp, layoutTableU8);
+		if (param->bTilesCompressNames && MSX::IsGenericCompressor(param->comp))
+			ExportCompressed(param, exp, layoutTableU8);
 		else
 			ExportTable(param, exp, layoutTableU8, numX);
 
@@ -215,10 +199,8 @@ bool ExportText(ExportParameters* param, ExporterInterface* exp)
 					bytes.push_back(chunkList[i].Pattern[j]);
 
 			// Compress
-			if (param->comp == MSX::COMPRESS_RLEp)
-				ExportRLEp(param, exp, bytes);
-			else if (param->comp == MSX::COMPRESS_Pletter)
-				ExportPletter(param, exp, bytes);
+			if (MSX::IsGenericCompressor(param->comp))
+				ExportCompressed(param, exp, bytes);
 		}
 		else
 		{

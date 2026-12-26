@@ -1,7 +1,7 @@
 ﻿//_____________________________________________________________________________
-//   ▄▄   ▄ ▄  ▄▄▄ ▄▄ ▄   ▄▄▄▄           ▄▄         ▄▄ ▄ ▄  ▄▄
-//  ██ ▀ ██▀█ ▀█▄  ▀█▄▀    ██  ▄█▀▄ ▄█▀▄ ██   ██▀   ██▄▀ ▄  ██▀
-//  ▀█▄▀ ██ █ ▄▄█▀ ██ █    ██  ▀█▄▀ ▀█▄▀ ▀█▄ ▄██    ██ █ ██ ▀█▄
+//   ▄ ▄  ▄▄▄ ▄▄ ▄   ▄▄▄▄           ▄▄         ▄▄ ▄ ▄  ▄▄
+//  ██▀█ ▀█▄  ▀█▄▀    ██  ▄█▀▄ ▄█▀▄ ██   ██▀   ██▄▀ ▄  ██▀
+//  ██ █ ▄▄█▀ ██ █    ██  ▀█▄▀ ▀█▄▀ ▀█▄ ▄██    ██ █ ██ ▀█▄
 //_____________________________________________________________________________
 //
 // by Guillaume "Aoineko" Blanchard (aoineko@free.fr)
@@ -91,188 +91,16 @@ enum Compressor : u16
 	COMPRESS_RLE4          = 0x0020, ///< Run-length encoding for all colors (4-bits for block length)
 	COMPRESS_RLE8          = 0x0030, ///< Run-length encoding for all colors (8-bits for block length)
 	COMPRESS_RLEp          = 0x0040, ///< Pattern based run-length encoding (6-bits for block length)
-	COMPRESS_RLE_Mask      = 0x00F0, // Bits mask
+	COMPRESS_RLE_Mask      = 0x0030, // Bits mask (MSXi RLE0/4/8 only, same as the engine msxi.h)
 
 	// 3rd party compressor
 	COMPRESS_Pletter       = 0x0100, ///< Pletter v0.5c1 by XL2S Entertainment
 	COMPRESS_Bitbuster     = 0x0200, ///< Bitbuster v1.2 by Team Bomba
 	COMPRESS_Bitbuster2    = 0x0300, ///< Bitbuster v2 by Arjan Bakker
 	COMPRESS_ZX0           = 0x0400, ///< ZX0 by Einar Saukas & Urusergi
+	COMPRESS_LZ48          = 0x0500, ///< LZ48 by Roudoudou
 	//COMPRESS_Ext_Mask      = 0xFF00, // Bits mask
 };
 
-/// 
-inline const c8* GetDataFormat(DataFormat format, u8 size = DATASIZE_8bits)
-{
-	if (size == DATASIZE_64bits)
-		return "%d";
-
-	switch (format)
-	{
-	default:
-	case DATAFORMAT_Float:
-	case DATAFORMAT_Decimal:
-	case DATAFORMAT_DecimalUnsigned:
-		switch (size)
-		{
-		default:
-		case DATASIZE_8bits:	return "%3u";
-		case DATASIZE_16bits:	return "%5u";
-		case DATASIZE_32bits:	return "%u";
-		}
-	case DATAFORMAT_DecimalSigned:
-		switch (size)
-		{
-		default:
-		case DATASIZE_8bits:	return "%d";
-		case DATASIZE_16bits:	return "%d";
-		case DATASIZE_32bits:	return "%d";
-		}
-
-	case DATAFORMAT_Hexa:
-	case DATAFORMAT_HexaC:
-		switch (size)
-		{
-		default:
-		case DATASIZE_8bits:	return "0x%02X";
-		case DATASIZE_16bits:	return "0x%04X";
-		case DATASIZE_32bits:	return "0x%08X";
-		}
-
-	case DATAFORMAT_HexaASM:
-		switch (size)
-		{
-		default:
-		case DATASIZE_8bits:	return "0%02Xh";
-		case DATASIZE_16bits:	return "0%04Xh";
-		case DATASIZE_32bits:	return "0%08Xh";
-		}
-	case DATAFORMAT_HexaPascal:
-		switch (size)
-		{
-		default:
-		case DATASIZE_8bits:	return "$%02X";
-		case DATASIZE_16bits:	return "$%04X";
-		case DATASIZE_32bits:	return "$%08X";
-		}
-	case DATAFORMAT_HexaBasic:
-		switch (size)
-		{
-		default:
-		case DATASIZE_8bits:	return "&H%02X";
-		case DATASIZE_16bits:	return "&H%04X";
-		case DATASIZE_32bits:	return "&H%08X";
-		}
-	case DATAFORMAT_HexaAnd:
-		switch (size)
-		{
-		default:
-		case DATASIZE_8bits:	return "&%02X";
-		case DATASIZE_16bits:	return "&%04X";
-		case DATASIZE_32bits:	return "&%08X";
-		}
-	case DATAFORMAT_HexaSharp:
-		switch (size)
-		{
-		default:
-		case DATASIZE_8bits:	return "#%02X";
-		case DATASIZE_16bits:	return "#%04X";
-		case DATASIZE_32bits:	return "#%08X";
-		}
-	case DATAFORMAT_HexaRaw:
-		switch (size)
-		{
-		default:
-		case DATASIZE_8bits:	return "%02X";
-		case DATASIZE_16bits:	return "%04X";
-		case DATASIZE_32bits:	return "%08X";
-		}
-
-	case DATAFORMAT_Binary:
-	case DATAFORMAT_BinaryC:
-	case DATAFORMAT_BinaryASM:
-		return "%u";
-	}
-	return NULL;
-}
-
-/// 
-inline const c8* GetCTable(DataFormat format, u8 size = DATASIZE_8bits)
-{
-	switch (format)
-	{
-	default:
-	case DATAFORMAT_Decimal:
-	case DATAFORMAT_DecimalUnsigned:
-	case DATAFORMAT_Hexa:
-	case DATAFORMAT_HexaC:
-	case DATAFORMAT_HexaASM:
-	case DATAFORMAT_HexaPascal:
-	case DATAFORMAT_HexaBasic:
-	case DATAFORMAT_HexaAnd:
-	case DATAFORMAT_HexaSharp:
-	case DATAFORMAT_HexaRaw:
-	case DATAFORMAT_Binary:
-	case DATAFORMAT_BinaryC:
-	case DATAFORMAT_BinaryASM:
-		switch (size)
-		{
-		default:
-		case DATASIZE_8bits:	return "const unsigned char";
-		case DATASIZE_16bits:	return "const unsigned short";
-		case DATASIZE_32bits:	return "const unsigned long";
-		case DATASIZE_64bits:	return "const unsigned long long";
-		}
-	case DATAFORMAT_DecimalSigned:
-		switch (size)
-		{
-		default:
-		case DATASIZE_8bits:	return "const signed char";
-		case DATASIZE_16bits:	return "const signed short";
-		case DATASIZE_32bits:	return "const signed long";
-		case DATASIZE_64bits:	return "const signed long long";
-		}
-
-	case DATAFORMAT_Float:
-		switch (size)
-		{
-		default:
-		case DATASIZE_8bits:	return "const unsigned char";
-		case DATASIZE_16bits:	return "const unsigned short";
-		case DATASIZE_32bits:	return "const float";
-		case DATASIZE_64bits:	return "const double";
-		}
-	}
-	return NULL;
- }
-
-///
-inline const c8* GetAsmDirective(u8 size, u8 syntax)
-{
-	switch (syntax)
-	{
-	case ASMSYNTAX_sdasz80:
-		switch (size)
-		{
-		default:
-		case DATASIZE_8bits:	return ".db";
-		case DATASIZE_16bits:	return ".dw";
-		case DATASIZE_32bits:	return ".quad";
-		};
-	default:
-	case ASMSYNTAX_tniASM:
-	case ASMSYNTAX_asMSX:
-	case ASMSYNTAX_Sjasm:
-		switch (size)
-		{
-		default:
-		case DATASIZE_8bits:	return "db";
-		case DATASIZE_16bits:	return "dw";
-		case DATASIZE_32bits:	return "dd";
-		};
-	};
-
-	return NULL;
-}
 
 } // namespace MSX

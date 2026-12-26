@@ -23,6 +23,12 @@ module.exports.getHex = function (a, s = 4)
 	return (a).toString(16).padStart(s, '0').toUpperCase();
 }
 
+// Quote each path of a list and join them with spaces (for command lines)
+module.exports.quoteList = function (list)
+{
+	return list.map(f => `"${f}"`).join(" ");
+}
+
 // Determine whether the given `input` is a string.
 module.exports.isString = function (input)
 {
@@ -124,7 +130,7 @@ module.exports.exec = function (cmd)
 	}
 	catch (error)
 	{
-		exitCode = error.status;
+		exitCode = error.status || 1; // status is null when the process was killed by a signal
 		console.log(error.message);
 		// module.exports.print(error.message, PrintError);
 	}
@@ -143,7 +149,7 @@ module.exports.execSync = function (cmd)
 	}
 	catch (error)
 	{
-		exitCode = error.status;
+		exitCode = error.status || 1; // status is null when the process was killed by a signal
 		console.log(error.message);
 		// module.exports.print(error.message, PrintError);
 	}
@@ -167,7 +173,7 @@ module.exports.copyFile = function (src, dst)
 	}
 	catch (error)
 	{
-		exitCode = error.status;
+		exitCode = 1;
 		console.log(error.message);
 		// module.exports.print(error.message, PrintError);
 	}
@@ -210,7 +216,7 @@ module.exports.createCAS = function (binFile, casFile)
 	// Write binary data
 	fs.writeSync(fd, Uint8Array.from(casHeader));
 	const data = fs.readFileSync(binFile);
-	const data2 = Buffer.allocUnsafe(data.length);
+	const data2 = Buffer.allocUnsafe(data.length - 1);
 	data.copy(data2, 0, 1);
 	fs.writeSync(fd, data2);
 	// Close file

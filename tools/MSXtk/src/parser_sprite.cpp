@@ -46,7 +46,7 @@ i32 ColorToBinary(Layer& layer, u32 c24)
 
 //-----------------------------------------------------------------------------
 // Export a 8x8 sprite data (1-bit per point)
-void ExportSpriteData(ExportParameters* param, ExporterInterface* exp, Layer& layer, i32 sid, i32 x, i32 y, BYTE* rawData, i32 imageX, i32 imageY, std::vector<u8> &expData)
+void ExportSpriteData(ExportParameters* param, ExporterImg* exp, Layer& layer, i32 sid, i32 x, i32 y, BYTE* rawData, i32 imageX, i32 imageY, std::vector<u8> &expData)
 {
 	if (param->comp == MSX::COMPRESS_None)
 	{
@@ -56,11 +56,11 @@ void ExportSpriteData(ExportParameters* param, ExporterInterface* exp, Layer& la
 	for (i32 j = 0; j < 8; j++)
 	{
 		u8 byte = 0;
-		if (((y + j) >= 0) || ((y + j) < imageY))
+		if (((y + j) >= 0) && ((y + j) < imageY)) // Pixels outside the image are empty
 		{
 			for (i32 i = 0; i < 8; i++)
 			{
-				if (((x + i) >= 0) || ((x + i) < imageX))
+				if (((x + i) >= 0) && ((x + i) < imageX))
 				{
 					i32 idx = (x + i) + ((y + j) * imageX);
 					u32 c24 = 0xFFFFFF & ((u32*)rawData)[idx];
@@ -84,7 +84,7 @@ void ExportSpriteData(ExportParameters* param, ExporterInterface* exp, Layer& la
 
 //-----------------------------------------------------------------------------
 // Export sprite sheet
-bool ExportSprite(ExportParameters* param, ExporterInterface* exp)
+bool ExportSprite(ExportParameters* param, ExporterImg* exp)
 {
 	FIBITMAP *dib32;
 	u32 sid = 0; // sprite id
@@ -176,10 +176,8 @@ bool ExportSprite(ExportParameters* param, ExporterInterface* exp)
 	}
 
 	// Export compressed data
-	if (param->comp == MSX::COMPRESS_RLEp)
-		ExportRLEp(param, exp, expData);
-	else if (param->comp == MSX::COMPRESS_Pletter)
-		ExportPletter(param, exp, expData);
+	if (MSX::IsGenericCompressor(param->comp))
+		ExportCompressed(param, exp, expData);
 
 	i32 namesSize = exp->GetTotalBytes();
 	exp->WriteTableEnd(MSX::Format("Patterns size: %i Bytes", namesSize));

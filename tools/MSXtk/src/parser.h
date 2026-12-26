@@ -25,13 +25,8 @@
 //-----------------------------------------------------------------------------
 
 // Invoke the selected mode's exporter
-bool ParseImage(ExportParameters* param, ExporterInterface* exp);
+bool ParseImage(ExportParameters* param, ExporterImg* exp);
 
-// Build 256 colors palette
-void Create256ColorsPalette(const char* filename);
-
-// Build 16 colors palette
-void Create16ColorsPalette(const char* filename);
 
 //-----------------------------------------------------------------------------
 // Shared helpers (parser.cpp)
@@ -42,8 +37,12 @@ extern u32 CustomPalette[64];
 // Get palette
 u32* GetPalette(ExportParameters* param);
 
-// Get nearest color index
-u8 GetNearestColorIndex(u32 color, u32* pal, i32 count, i32 offset);
+// Get nearest color index in the palette entries [offset:offset+count[
+u8 GetNearestColorIndex(u32 color, const u32* pal, i32 count, i32 offset, ColorDistMode dist = COLORDIST_RGB);
+
+// Dither an image with the given palette entries [first:first+count[ (Floyd-Steinberg or ordered dithering)
+// Each pixel is replaced by a palette color. Transparent pixels are kept and get no error.
+bool DitherToPalette(u32* pixels, i32 width, i32 height, const u32* pal, i32 first, i32 count, DitheringMethod method, ColorDistMode dist, bool bUseTrans, u32 transRGB);
 
 // Get 8-bit GRB color
 u8 GetGBR8(u32 color, bool bUseTrans, u32 transRGB);
@@ -52,38 +51,54 @@ u8 GetGBR8(u32 color, bool bUseTrans, u32 transRGB);
 u16 GetGBR16(u32 color, bool bUseTrans, u32 transRGB);
 
 // Export a table
-void ExportTable(ExportParameters* param, ExporterInterface* exp, const std::vector<u8>& data, u32 modX);
+void ExportTable(ExportParameters* param, ExporterImg* exp, const std::vector<u8>& data, u32 modX);
 
-// Export Pletter data
-void ExportPletter(ExportParameters* param, ExporterInterface* exp, const std::vector<u8>& data);
-
-// Export RLEp data
-void ExportRLEp(ExportParameters* param, ExporterInterface* exp, const std::vector<u8>& data);
+// Export data packed with a generic compressor (see MSXtk_compress.h)
+bool ExportCompressed(ExportParameters* param, ExporterImg* exp, const std::vector<u8>& data);
 
 // Prepare image for export
 FIBITMAP* GetPreparedImage(std::string filename, ExportParameters* param, bool bCrop = false);
+
+// Check that a rectangle is inside the image (display an error if not)
+bool CheckImageRect(const c8* name, i64 x, i64 y, i64 width, i64 height, i32 imageX, i32 imageY);
+
+//-----------------------------------------------------------------------------
+// Palette helpers (parser_bitmap.cpp)
+//-----------------------------------------------------------------------------
+
+// Prepare the palette of the palette color modes (input, custom or partial palette in CustomPalette)
+bool PreparePalette(FIBITMAP* dib32, ExportParameters* param, u32 transRGB, bool bReduceColor, i32 left, i32 top, i32 right, i32 bottom);
+
+// Export the palette tables (input, custom or partial palette, and their modified versions)
+void ExportPalettes(ExportParameters* param, ExporterImg* exp);
+
+// Get the first palette index usable by opaque pixels (index 0 is reserved for transparent pixels)
+i32 GetFirstColorIndex(ExportParameters* param);
+
+// Get palette index of a color (transparent pixel use index 0)
+u8 GetPaletteIndex(u32 rgb, ExportParameters* param, u32 transRGB);
 
 //-----------------------------------------------------------------------------
 // Mode exporters
 //-----------------------------------------------------------------------------
 
 // Export bitmap image (parser_bitmap.cpp)
-bool ExportBitmap(ExportParameters* param, ExporterInterface* exp);
+bool ExportBitmap(ExportParameters* param, ExporterImg* exp);
 
 // Export GM1 image (parser_tilemap.cpp)
-bool ExportGM1(ExportParameters* param, ExporterInterface* exp);
+bool ExportGM1(ExportParameters* param, ExporterImg* exp);
 
 // Export GM2 image (parser_tilemap.cpp)
-bool ExportGM2(ExportParameters* param, ExporterInterface* exp);
+bool ExportGM2(ExportParameters* param, ExporterImg* exp);
 
 // Export GM2i image (parser_tilemap.cpp)
-bool ExportGM2i(ExportParameters* param, ExporterInterface* exp);
+bool ExportGM2i(ExportParameters* param, ExporterImg* exp);
 
 // Export sprite sheet (parser_sprite.cpp)
-bool ExportSprite(ExportParameters* param, ExporterInterface* exp);
+bool ExportSprite(ExportParameters* param, ExporterImg* exp);
 
 // Export TEXT image (parser_text.cpp)
-bool ExportText(ExportParameters* param, ExporterInterface* exp);
+bool ExportText(ExportParameters* param, ExporterImg* exp);
 
 // Convert multiple images into MGLV video data (parser_mglv.cpp)
-bool ExportMGLV(ExportParameters* param, ExporterInterface* exp);
+bool ExportMGLV(ExportParameters* param, ExporterImg* exp);

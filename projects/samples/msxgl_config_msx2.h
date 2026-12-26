@@ -218,6 +218,7 @@
 #define PRINT_USE_FORMAT			TRUE	// Add printf type function
 #define PRINT_USE_32B				TRUE	// Allow to print 32-bits integers
 #define PRINT_USE_MULTIFONT			FALSE	// Use multiple fonts (each one with its own data structure)
+#define PRINT_USE_FRAME				FALSE	// Use print frame to keep text into a defined window
 #define PRINT_SKIP_SPACE			TRUE	// Skill space character
 #define PRINT_COLOR_NUM				12		// 1 color per line
 // Character width
@@ -636,6 +637,19 @@
 // - PAC_ACCESS_SWITCH_BIOS ....... Access through BIOS routines with BIOS switched in
 // - PAC_ACCESS_SYSTEM ............ Access through MSXgl routine (no need BIOS)
 #define PAC_ACCESS					PAC_ACCESS_BIOS
+
+//-----------------------------------------------------------------------------
+// YAMANOOTO MODULES
+//-----------------------------------------------------------------------------
+
+// yamanooto_flash: Yamanooto's flash memory (ROM_YAMANOOTO target only)
+#define YAMA_FLASH_USER_BUFFER		FALSE	// Use a RAM buffer given by YamaFlash_SetBuffer()
+#define YAMA_FLASH_USE_SLOT			FALSE	// Select the cartridge given by YamaFlash_SetSlot(), for programs which run from RAM
+// yamanooto_save: Save slots in the Yamanooto's flash memory
+#define YAMA_SAVE_SEGMENT			0x3F0	// First segment of the 128 KB used by the saves (multiple of 8, after the ROM image)
+#define YAMA_SAVE_SLOTS				4		// Number of save slots
+#define YAMA_SAVE_SIZE				120		// Maximum size of a save. Best values: 56, 120, 248, 504, 1016, 2040 and 4088
+#define YAMA_SAVE_USE_SIGNATURE		TRUE	// Ignore the saves of applications with another signature
 
 //-----------------------------------------------------------------------------
 // QR CODE MODULE

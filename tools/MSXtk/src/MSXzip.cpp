@@ -22,22 +22,13 @@
 
 // MSXtk
 #include "MSXtk.h"
-#include "RLEp.h"
 #include "lVGM.h"
 
 //=============================================================================
 // DEFINES
 //=============================================================================
 
-const char* VERSION = "1.5.0";
-
-/// Compressor enum
-enum COMPRESSOR
-{
-	COMPRESS_NONE,
-	COMPRESS_RLEP, // RLEp compressor
-	COMPRESS_LVGM, // lVGM compressor for VGM format
-};
+const char* VERSION = "1.6.0";
 
 //=============================================================================
 // VARIABLES
@@ -46,97 +37,12 @@ enum COMPRESSOR
 MSX::FileData			g_InputFile;
 std::string				g_OutputFile;
 std::string				g_TableName;
-MSX::FileFormat			g_Format = MSX::FILEFORMAT_C;
-COMPRESSOR				g_Compressor = COMPRESS_NONE;
+MSX::ExportTarget		g_Format = MSX::EXPORT_None; // None: deduced from the output file extension (C by default)
+MSX::Packer*			g_Packer = NULL; // Generic compressor (NULL: none)
+bool					g_lVGM = false; // VGM to lVGM convertor
 bool					g_Decoration = true;
 bool					g_Date = true;
-
-// RLEp options
-u8						g_RLEp_DefaultValue = 0;
-bool					g_RLEp_DefaultValueAuto = false;
-bool					g_RLEp_IncludeDefaultValue = false;
-bool					g_RLEp_IncludeZeroTerminator = false;
-
-// Named value
-const std::map<const c8*, u32> g_NamedValue = {
-	{ "1K",   1024 * 1 },
-	{ "2K",   1024 * 2 },
-	{ "4K",   1024 * 4 },
-	{ "8K",   1024 * 8 },
-	{ "16K",  1024 * 16 },
-	{ "24K",  1024 * 24 },
-	{ "32K",  1024 * 32 },
-	{ "48K",  1024 * 48 },
-	{ "64K",  1024 * 64 },
-	{ "128K", 1024 * 128 },
-	{ "256K", 1024 * 256 },
-	{ "512K", 1024 * 512 },
-	{ "1M",   1024 * 1024 * 1 },
-	{ "2M",   1024 * 1024 * 2 },
-	{ "4M",   1024 * 1024 * 4 },
-};
-
-//=============================================================================
-// FUNCTIONS
-//=============================================================================
-
-//-----------------------------------------------------------------------------
-// 
-u32 GetValue(std::string name)
-{
-	// Named value
-	for (auto it : g_NamedValue)
-		if (MSX::StrEqual(name.c_str(), it.first))
-			return it.second;
-
-	// Hexadecimal
-	if ((name[0] == '0') && (name[1] == 'x'))
-		return strtol(name.c_str(), NULL, 16);
-
-	// Decimal
-	return atoi(name.c_str());
-}
-
-//-----------------------------------------------------------------------------
-/// Display help information
-void PrintHelp()
-{
-	printf("MSXzip %s - Binary file compressor for MSX\n", VERSION);
-	printf("Usage: cmsxzip <inputfile> [options]\n");
-	printf("Base options:\n");
-	printf(" -o filename    Filename of the output file (default: use input filename with .h/.asm/.bin extension)\n");
-	printf(" -t name        Data table name (default: use input filename)\n");
-	printf(" -c             C data format (default)\n");
-	printf(" -asm           Assembler data format\n");
-	printf(" -bin           Binary data format\n");
-	printf(" -nocomp        No compression (default)\n");
-	printf(" -nodeco        Don't display ASCII-art decoration\n");
-	printf(" -nodate        Don't display generation date\n");
-	printf(" -help          Display this help\n");
-	printf("RLEp options:\n");
-	printf(" -rlep          RLEp compression\n");
-	printf(" --def auto|X   Default value for type 0 chunk (default: 0)\n");
-	printf(" --incdef       Include default value (as first data)\n");
-	printf(" --inczero      Include 0 terminator (as last data)\n");
-	printf("lVGM options:\n");
-	printf(" -lVGM          VGM to lVGM convertor\n");
-	printf(" --freq 50|60   Synchronization frequency (default: 60 Hz)\n");
-	printf(" --nohead       Don't include header\n");
-	printf(" --reorder      Reorder register writes\n");
-	printf(" --simplify     Reorder register writes and remove duplicate\n");
-	printf(" --split X      Split data in X bytes chunk\n");
-	printf(" --noreplay     Don't use replay opcode (FB)\n");
-	printf("\n");
-	printf(" All integers can be decimal or hexadecimal starting with '0x'.\n");
-	printf(" One of the following named values can also be used:\n  ");
-	for (auto it = g_NamedValue.begin(); it != g_NamedValue.end(); ++it)
-	{
-		printf("%s", it->first);
-		if (std::next(it) != g_NamedValue.end())
-			printf(", ");
-	}
-	printf("\n");
-}
+MSX::ExporterConfig		g_ExportCfg; // Tables layout options (see MSX::GetExporterOptions)
 
 //=============================================================================
 // MAIN
@@ -173,26 +79,6 @@ int main(int argc, const char* argv[])
 	argv = ARGV;
 #endif
 
-	// Search for -help option
-	for (i32 i = 1; i < argc; ++i)
-	{
-		if (MSX::StrEqual(argv[i], "-help"))
-		{
-			PrintHelp();
-			return 0;
-		}
-	}
-
-	// Error check
-	if (argc < 2)
-	{
-		printf("Error: No enough parameters!\n");
-		PrintHelp();
-		return 0;
-	}
-
-	g_InputFile.Filename = argv[1];
-
 	// lVGM options
 	g_lVGM_Frequency = LVGM_FREQ_60HZ;
 	g_lVGM_AddHeader = true;
@@ -200,166 +86,135 @@ int main(int argc, const char* argv[])
 	g_lVGM_Split = 0;
 	g_lVGM_Replay = true;
 
-	// Parse command line parameters
-	for (i32 i = 2; i < argc; ++i)
-	{
-		//.....................................................................
-		// Output filename
-		if (MSX::StrEqual(argv[i], "-o"))
-			g_OutputFile = argv[++i];
-		// Table name
-		else if (MSX::StrEqual(argv[i], "-t"))
-			g_TableName = argv[++i];		
-		// Data format
-		else if (MSX::StrEqual(argv[i], "-c"))
-			g_Format = MSX::FILEFORMAT_C;
-		else if (MSX::StrEqual(argv[i], "-asm"))
-			g_Format = MSX::FILEFORMAT_Asm;
-		else if (MSX::StrEqual(argv[i], "-bin"))
-			g_Format = MSX::FILEFORMAT_Bin;
-		// Display option
-		else if (MSX::StrEqual(argv[i], "-nodeco"))
-			g_Decoration = false;
-		else if (MSX::StrEqual(argv[i], "-nodate"))
-			g_Date = false;
-		// Compressor
-		else if (MSX::StrEqual(argv[i], "-nocomp") || MSX::StrEqual(argv[i], "-no"))
-			g_Compressor = COMPRESS_NONE;
-		else if (MSX::StrEqual(argv[i], "-rlep"))
-			g_Compressor = COMPRESS_RLEP;
-		else if (MSX::StrEqual(argv[i], "-lVGM") || MSX::StrEqual(argv[i], "-ayVGM"))
-			g_Compressor = COMPRESS_LVGM;
-		//.....................................................................
-		// RLEp options
-		else if (MSX::StrEqual(argv[i], "--def") || MSX::StrEqual(argv[i], "-def"))
-		{ 
-			i++;
-			if (MSX::StrEqual(argv[i], "auto"))
-			{
-				g_RLEp_DefaultValueAuto = true;
-			}
-			else
-			{
-				g_RLEp_DefaultValue = GetValue(argv[i]);
-				g_RLEp_DefaultValueAuto = false;
-			}
-		}
-		else if (MSX::StrEqual(argv[i], "--incdef") || MSX::StrEqual(argv[i], "-incdef"))
-			g_RLEp_IncludeDefaultValue = true;
-		else if (MSX::StrEqual(argv[i], "--inczero") || MSX::StrEqual(argv[i], "-inczero"))
-			g_RLEp_IncludeZeroTerminator = true;
-		//.....................................................................
-		// lVGM options
-		else if (MSX::StrEqual(argv[i], "--freq") || MSX::StrEqual(argv[i], "-freq"))
-		{
-			i++;
-			if (MSX::StrEqual(argv[i], "50"))
-				g_lVGM_Frequency = LVGM_FREQ_50HZ;
-			else if (MSX::StrEqual(argv[i], "60"))
-				g_lVGM_Frequency = LVGM_FREQ_60HZ;
-		}
-		else if (MSX::StrEqual(argv[i], "--nohead"))
-		{
-			g_lVGM_AddHeader = false;
-		}
-		else if (MSX::StrEqual(argv[i], "--reorder"))
-		{
-			g_lVGM_Simplify = LVGM_SIMPLIFY_ORDER;
-		}
-		else if (MSX::StrEqual(argv[i], "--simplify"))
-		{
-			g_lVGM_Simplify = LVGM_SIMPLIFY_DUPLICATE;
-		}
-		else if (MSX::StrEqual(argv[i], "--split"))
-		{
-			i++;
-			g_lVGM_Split = GetValue(argv[i]);
-		}
-		else if (MSX::StrEqual(argv[i], "--noreplay"))
-		{
-			g_lVGM_Replay = false;
-		}
-	}
+	// RLEp: no 0 terminator by default (use --inczero)
+	static_cast<MSX::PackerRLEp*>(MSX::GetPacker(MSX::COMPRESS_RLEp))->ZeroTerminator = false;
+
+	//-------------------------------------------------------------------------
+	// Command line
+	MSX::CLI cli("MSXzip", VERSION, "Binary file compressor for MSX");
+	cli.SetUsage("MSXzip <inputfile> [options]");
+	cli.SetWidth(15);
+
+	cli.Add({
+		MSX::CLIGroup("Base options:"),
+		MSX::CLIPositional("inputfile", "Input file", MSX::Bind(g_InputFile.Filename)),
+		{ "-o",      "filename", "Filename of the output file (default: use input filename with .h/.asm/.bin extension)", MSX::Bind(g_OutputFile) },
+		{ "-t",      "name",     "Data table name (default: use input filename)", MSX::Bind(g_TableName) },
+		{ "-c",      "",         "C data format (default)",            MSX::Set(g_Format, MSX::EXPORT_C) },
+		{ "-asm",    "",         "Assembler data format",              MSX::Set(g_Format, MSX::EXPORT_Asm) },
+		{ "-bin",    "",         "Binary data format",                 MSX::Set(g_Format, MSX::EXPORT_Bin) },
+		{ "-basic",  "",         "MSX-BASIC data format",              MSX::Set(g_Format, MSX::EXPORT_BASIC) },
+		{ "-nodeco", "",         "Don't display ASCII-art decoration", MSX::Flag(g_Decoration, false) },
+		{ "-nodate", "",         "Don't display generation date",      MSX::Flag(g_Date, false) },
+		MSX::CLIReturnSize(),
+		MSX::CLIHelp(),
+
+		MSX::CLIGroup("Compressors:"),
+		{ "-nocomp|-no", "", "No compression (default)", MSX::Set(g_Packer, (MSX::Packer*)NULL) + MSX::Flag(g_lVGM, false) },
+	});
+	for (const std::unique_ptr<MSX::Packer>& p : MSX::GetPackers())
+		cli.Add({ { std::string("-") + p->GetName(), "", MSX::Format("%s (unpack: %s)", p->GetDesc(), p->GetUnpacker()), MSX::Set(g_Packer, p.get()) + MSX::Flag(g_lVGM, false) } });
+	cli.Add(MSX::GetPackersOptions());
+	cli.Add({
+		MSX::CLIAlias("-def", "--def"), // Legacy RLEp options
+		MSX::CLIAlias("-incdef", "--incdef"),
+		MSX::CLIAlias("-inczero", "--inczero"),
+
+		MSX::CLIGroup("lVGM options:"),
+		{ "-lVGM|-ayVGM", "",  "VGM to lVGM convertor", MSX::Set(g_Packer, (MSX::Packer*)NULL) + MSX::Flag(g_lVGM, true) },
+		{ "--freq|-freq", "?", "Synchronization frequency", MSX::Choice(g_lVGM_Frequency, {
+			{ "50", LVGM_FREQ_50HZ, "50 Hz" },
+			{ "60", LVGM_FREQ_60HZ, "60 Hz (default)" } }) },
+		{ "--nohead",     "",  "Don't include header",                         MSX::Flag(g_lVGM_AddHeader, false) },
+		// Disabled until Simplify() is restored in lVGM.cpp
+		// { "--reorder",    "",  "Reorder register writes",                      MSX::Set(g_lVGM_Simplify, LVGM_SIMPLIFY_ORDER) },
+		// { "--simplify",   "",  "Reorder register writes and remove duplicate", MSX::Set(g_lVGM_Simplify, LVGM_SIMPLIFY_DUPLICATE) },
+		{ "--split",      "X", "Split data in X bytes chunk",                  MSX::Bind(g_lVGM_Split) },
+		{ "--noreplay",   "",  "Don't use replay opcode (FB)",                 MSX::Flag(g_lVGM_Replay, false) },
+	});
+	cli.Add(MSX::GetExporterOptions(g_ExportCfg));
+	cli.Add({ MSX::CLIIntegerHelp() });
+
+	if (!cli.Parse(argc, argv))
+		return cli.GetExitCode();
 
 	// Validate parameters
-	if (g_TableName.empty())
+	if (g_Packer)
 	{
-		g_TableName = MSX::File::RemovePath(MSX::File::RemoveExt(g_InputFile.Filename));
-		for(u32 i = 0; i < g_TableName.size(); i++)
-			if(!(((g_TableName[i] >= 'a') && (g_TableName[i] <= 'z')) || ((g_TableName[i] >= 'A') && (g_TableName[i] <= 'Z')) || ((g_TableName[i] >= '0') && (g_TableName[i] <= '9'))))
-				g_TableName[i] = '_';
+		std::string err = g_Packer->CheckOptions();
+		if (!err.empty())
+		{
+			printf("Error: %s!\n", err.c_str());
+			return cli.Exit(false);
+		}
 	}
+	if (g_TableName.empty())
+		g_TableName = MSX::RemovePath(MSX::RemoveExt(g_InputFile.Filename));
+	g_TableName = MSX::Exporter::MakeIdentifier(g_TableName); // Name from -t or from the input file
 
 	if (g_OutputFile.empty())
 	{
-		g_OutputFile = MSX::File::RemoveExt(g_InputFile.Filename);
-		switch (g_Format)
-		{
-		default:
-		case MSX::FILEFORMAT_C:   g_OutputFile += ".h";   break;
-		case MSX::FILEFORMAT_Asm: g_OutputFile += ".asm"; break;
-		case MSX::FILEFORMAT_Bin: g_OutputFile += ".bin"; break;
-		}
+		g_OutputFile = MSX::RemoveExt(g_InputFile.Filename);
+		g_OutputFile += std::string(".") + MSX::GetExportExtension((g_Format == MSX::EXPORT_None) ? MSX::EXPORT_C : g_Format);
 	}
+	if (g_Format == MSX::EXPORT_None)
+		g_Format = MSX::GetExportTarget(g_OutputFile, MSX::EXPORT_C);
 
 	// Load input data
 	if (!MSX::File::Load(g_InputFile))
-		return 1;
+		return cli.Exit(false);
 
-	MSX::ExporterInterface* exp;
-	switch (g_Format)
-	{
-	default:
-	case MSX::FILEFORMAT_C:	  exp = new MSX::ExporterC;   break;
-	case MSX::FILEFORMAT_Asm: exp = new MSX::ExporterAsm; break;
-	case MSX::FILEFORMAT_Bin: exp = new MSX::ExporterBin; break;
-	}
+	MSX::ExporterConfig cfg = g_ExportCfg;
+	cfg.Target = g_Format;
+	MSX::Exporter* exp = new MSX::Exporter(cfg);
 
-	// Deco{
+	// Header
 	if (g_Decoration)
-	{
-		exp->AddComment(u8"██▀▀█▀▀██▀▀▀▀▀▀▀█▀▀█      ▄");
-		exp->AddComment(u8"██  ▀  █▄  ▀██▄ ▀ ▄█ ▀▀██ ▄  ██▀▄");
-		exp->AddComment(u8"█  █ █  ▀▀  ▄█  █  █ ██▄▄ ██ ██▀");
-		exp->AddComment(u8"▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀         ▀▀");
-	}
-	// License
-	exp->AddComment(MSX::Format("MSXzip %s by Guillaume 'Aoineko' Blanchard (2022) under CC-BY-SA free license", VERSION));
-	// Date
-	if (g_Date)
-	{
-		std::time_t result = std::time(nullptr);
-		char* ltime = std::asctime(std::localtime(&result));
-		ltime[strlen(ltime) - 1] = 0; // remove final '\n'
-		exp->AddComment(MSX::Format("File generated on %s", ltime));
-	}
-	// Source
-	exp->AddComment(MSX::Format("Source file: %s (%d bytes)", g_InputFile.Filename.c_str(), g_InputFile.Data.size()));
+		exp->Header.Title = {
+			u8"██▀▀█▀▀██▀▀▀▀▀▀▀█▀▀█      ▄",
+			u8"██  ▀  █▄  ▀██▄ ▀ ▄█ ▀▀██ ▄  ██▀▄",
+			u8"█  █ █  ▀▀  ▄█  █  █ ██▄▄ ██ ██▀",
+			u8"▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀         ▀▀" };
+	exp->Header.Tool = "MSXzip";
+	exp->Header.Version = VERSION;
+	exp->Header.Date = g_Date;
+	exp->Header.Params.push_back(MSX::Format("Source file: %s (%d bytes)", g_InputFile.Filename.c_str(), (i32)g_InputFile.Data.size()));
 
-	switch (g_Compressor)
+	if (g_lVGM)
 	{
-	case COMPRESS_RLEP: 
-		exp->AddComment("Compressor: RLEp");
-		if(!ExportRLEp(exp, g_InputFile.Data))
-			return 1;
-		break;
-	case COMPRESS_LVGM:
-		exp->AddComment("Compressor: lVGM");
+		exp->Header.Params.push_back("Compressor: lVGM");
 		if(!ExportlVGM(g_TableName, exp, g_InputFile.Data))
-			return 1;
-		break;
-	default:
-	case COMPRESS_NONE: 
-		exp->AddComment("Compressor: None");
-		break;
-	};
+			return cli.Exit(false);
+	}
+	else if (g_Packer)
+	{
+		std::vector<u8> packed;
+		if (!g_Packer->PackChecked(g_InputFile.Data, packed))
+		{
+			printf("Error: %s compression failed!\n", g_Packer->GetDesc());
+			return cli.Exit(false);
+		}
+		exp->Header.Params.push_back(MSX::Format("Compressor: %s", g_Packer->GetDesc()));
+		exp->Header.Params.push_back(MSX::Format("Unpacker: %s", g_Packer->GetUnpacker()));
+		g_Packer->GetInfo(exp->Header.Params);
+		exp->Header.Params.push_back(MSX::Format("Compressed size: %i bytes (%i%%)", (i32)packed.size(), g_InputFile.Data.empty() ? 0 : (i32)(packed.size() * 100 / g_InputFile.Data.size())));
+		exp->BeginTable(g_TableName);
+		exp->AddValues(packed);
+		exp->EndTable();
+	}
+	else
+	{
+		exp->Header.Params.push_back("Compressor: None");
+		exp->BeginTable(g_TableName);
+		exp->AddValues(g_InputFile.Data);
+		exp->EndTable();
+	}
 
-	// License
 	exp->AddComment(MSX::Format("Total size: %i bytes", exp->GetTotalSize()));
 
-	exp->Export(g_OutputFile);
-
+	u32 size = exp->GetTotalSize();
+	bool bSucceed = exp->Export(g_OutputFile);
 	delete exp;
 
-	return 0;
+	return cli.Exit(bSucceed, size);
 }

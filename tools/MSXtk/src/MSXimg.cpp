@@ -26,119 +26,6 @@
 #include "image.h"
 #include "parser.h"
 
-#define KILO(x) (1024*(x))
-#define MEGA(x) (1024*1024*(x))
-#define GIGA(x) (1024*1024*1024*(x))
-#define TERA(x) (1024*1024*1024*1024*(x))
-
-// Named values table
-std::map<const c8*, u32> g_NamedValue =
-{
-	{ "1K",   KILO(1) },
-	{ "2K",   KILO(2) },
-	{ "4K",   KILO(4) },
-	{ "8K",   KILO(8) },
-	{ "16K",  KILO(16) },
-	{ "24K",  KILO(24) },
-	{ "32K",  KILO(32) },
-	{ "48K",  KILO(48) },
-	{ "64K",  KILO(64) },
-	{ "128K", KILO(128) },
-	{ "256K", KILO(256) },
-	{ "512K", KILO(512) },
-	{ "1M",   MEGA(1) },
-	{ "2M",   MEGA(2) },
-	{ "4M",   MEGA(4) },
-	{ "8M",   MEGA(8) },
-	{ "16M",  MEGA(16) },
-	{ "32M",  MEGA(32) },
-	{ "64M",  MEGA(64) },
-	{ "128M", MEGA(128) },
-	{ "256M", MEGA(256) },
-	{ "512M", MEGA(512) },
-	{ "1G",   GIGA(1) },
-};
-
-// Number of required arguments for each command-line option
-const std::map<std::string, i32> g_OptionArgumentCount =
-{
-	{ "-help", 0 },
-	{ "-out", 1 }, { "-format", 1 }, { "-name", 1 },
-	{ "-pos", 2 }, { "-size", 2 }, { "-num", 2 }, { "-gap", 2 },
-	{ "-bpc", 1 }, { "-color", 1 }, { "-trans", 1 }, { "-opacity", 1 },
-	{ "-pal", 1 }, { "--palcount", 1 }, { "-palcount", 1 },
-	{ "--paloff", 1 }, { "-paloff", 1 }, { "-pal24", 0 }, { "--pal24", 0 }, { "-palcrop", 0 }, { "--palcrop", 0 },
-	{ "--palmod", 2 }, { "-palmod", 2 },
-	{ "-compress", 1 }, { "-dither", 1 }, { "-data", 1 }, { "-asm", 1 },
-	{ "-mode", 1 }, { "-skip", 0 }, { "-idx", 0 }, { "-copy", 0 },
-	{ "-head", 0 }, { "-font", 4 }, { "-at", 1 }, { "-def", 0 },
-	{ "-ret0", 0 }, { "-offset", 1 }, { "-notitle", 0 }, { "-nodate", 0 },
-	{ "-l", 5 }, { "-bload", 0 }, { "--bload", 0 },
-	{ "--tilesComp", 0 }, { "--gm2compnames", 0 },
-	{ "--tilesUnique", 0 }, { "--gm2unique", 0 },
-	{ "--noTilesName", 0 }, { "--noTilesPattern", 0 }, { "--noTilesColor", 0 },
-	{ "-flickerPenalty", 1 },
-	{ "-vflip", 0 }, { "-hflip", 0 }, { "-rot", 1 }, { "-resize", 2 },
-	{ "-filter", 1 }, { "-mglvHead", 1 }, { "-mglvSeg", 1 },
-	{ "-mglvFreq", 1 }, { "-mglvTime", 1 }, { "-mglvLoop", 0 },
-	{ "-mglvMinSkip", 1 }, { "-mglvMinFill", 1 }
-};
-
-//-----------------------------------------------------------------------------
-// 
-u32 GetValue(std::string name)
-{
-	if (name.empty())
-		return 0;
-
-	// Named value
-	for (std::map<const c8*, u32>::iterator it = g_NamedValue.begin(); it != g_NamedValue.end(); ++it)
-		if (MSX::StrEqual(name.c_str(), it->first))
-			return it->second;
-
-	// Hexadecimal
-	if ((name.size() >= 2) && (name[0] == '0') && ((name[1] == 'x') || (name[1] == 'X')))
-		return strtol(name.c_str(), NULL, 16);
-
-	// Decimal
-	return atol(name.c_str());
-}
-
-/// Get the number of required arguments for a command-line option
-i32 GetRequiredArgCount(const c8* option)
-{
-	auto it = g_OptionArgumentCount.find(option);
-	return (it != g_OptionArgumentCount.end()) ? it->second : -1;
-}
-
-/// Check if filename contains the given extension
-bool HaveExt(const std::string& str, const std::string& ext)
-{
-	return str.find(ext) != std::string::npos;
-}
-
-/// Remove the filename extension (if any)
-std::string RemoveExt(const std::string& str)
-{
-	size_t lastdot = str.find_last_of(".");
-	if (lastdot == std::string::npos)
-		return str;
-	return str.substr(0, lastdot);
-}
-
-/// Check if a file exist
-bool FileExists(const std::string& filename)
-{
-	FILE* file;
-	file = fopen(filename.c_str(), "r");
-	if (file != NULL)
-	{
-		fclose(file);
-		return true;
-	}
-	return false;
-}
-
 /// Check if 2 string are equal
 //bool MSX::StrEqual(const c8* str1, const c8* str2)
 //{
@@ -146,183 +33,103 @@ bool FileExists(const std::string& filename)
 //}
 
 //-----------------------------------------------------------------------------
-// Main
+// Command line tables
 //-----------------------------------------------------------------------------
 
-void PrintHelp()
+/// Export mode preset (-mode)
+struct ModePreset
 {
-	printf("MSXimg %s - Image converter for MSX development\n", MSXi_VERSION);
-	printf("Usage: MSXimg <filename> [options]\n");
-	printf("\n");
-	printf("General options:\n");
-	printf(" filename         Input filename. Can be 8, 16, 24 or 32 bits image\n");
-	printf("                   Supported format: BMP, JPEG, PCX, PNG, TGA, PSD, GIF, etc.\n");
-	printf(" -out outFile     Output filename\n");
-	printf(" -format ?        Output file format\n");
-	printf("    auto           Auto-detected from output file extension (default)\n");
-	printf("    c              C header file output (auto selected for .H or .INC file)\n");
-	printf("    asm            Assembler header file output (auto selected for .ASM or .S file)\n");
-	printf("    bas            BASIC listing file output (auto selected for .BAS or .LST file)\n");
-	printf("    bin            Raw binary data image (auto selected for .BIN or .ROW file)\n");
-	printf(" -name name       Name of the table to generate\n");
-	printf(" -mode ?          Exporter mode\n");
-	printf("    bmp            Export image as bitmap (default)\n");
-	printf("    txt            Generate all tables for Text mode 1 or 2 (Screen 0)\n");
-	printf("    gm1            Generate all tables for Graphic mode 1 (Screen 1)\n");
-	printf("    gm2            Generate all tables for Graphic mode 2 or 3 (Screen 2 or 4)\n");
-	printf("    sprt           Export 16x16 sprites with specific block ordering\n");
-	printf("    mglv           MGLV video format from multiple image\n");
-	printf("                  Can also be any of those presets:\n");
-	printf("    sc0|t1         Screen mode 0 (text, 40x24)\n");
-	printf("    sc1|gm1        Screen mode 1 (tile, 32x24)\n");
-	printf("    sc2|gm2        Screen mode 2 (tile, 32x24)\n");
-	printf("    sc3|mc         Screen mode 3 (muticolor)\n");
-	printf("    sc0_w80|t2     Screen mode 0 (text, 80x24)\n");
-	printf("    sc4|gm3        Screen mode 4 (tile, 32x24)\n");
-	printf("    sc5|gm4        Screen mode 5 (bmp, 256x212, 16 colors)\n");
-	printf("    sc6|gm5        Screen mode 6 (bmp, 512x212, 4 colors)\n");
-	printf("    sc7|gm6        Screen mode 7 (bmp, 512x212, 16 colors)\n");
-	printf("    sc8|gm7        Screen mode 8 (bmp, 256x212, 256 colors)\n");
-	printf("    sc10|sc11|yae  Screen mode 10 (bmp, 256x212, 12499 colors)\n");
-	printf("    sc12|yjk       Screen mode 12 (bmp, 256x212, 19268 colors)\n");
-	printf("    p1|p2          V9990's pattern screen mode\n");
-	printf("    b0~b7          V9990's bitmap screen mode\n");
-	printf(" -pos x y         Start position in the input image\n");
-	printf(" -size x y        Width/height of a block to export (if 0, use image size)\n");
-	printf(" -num x y         Number of block to export (columns/rows number)\n");
-	printf(" -gap x y         Gap between blocks in pixels\n");
-	printf(" -l ? sx sy nx ny col1 [col2 col3 ...]\n");
-	printf("                   Layer including the given color(s) (coordinate are relative to each expoted block)\n");
-	printf("    i8             Include 8x8 sprites layer with only provided colors\n");
-	printf("    i16            Include 16x16 sprites layer with only provided colors\n");
-	printf("    e8             Exclude 8x8 sprites layer with all colors but the provided ones\n");
-	printf("    e16            Exclude 16x16 sprites layer with all colors but the provided ones\n");
-	printf("                   sx/sy is layer start position in pixel in a block\n");
-	printf("                   nx/ny is layer size in sprite count (1 equal 8 or 16 according to sprite size)\n");
-	printf("                   Colors are in RGB 24 bits format (0xFFFFFF)\n");
-	printf(" -help            Display this help\n");
-	printf("\n");
-	printf("Color options:\n");
-	printf(" -trans color     Transparency color (in RGB 24 bits format : 0xFFFFFF)\n");
-	printf(" -opacity color   Opacity color (in RGB 24 bits format : 0xFFFFFF). All other colors are considered transparent\n");
-	printf(" -bpc ?           Number of bits per color for the output image (support 1, 4 and 8-bits)\n");
-	printf("    1	           1-bit black & white (0: tranparency or black, 1: other colors)\n");
-	printf("    2	           2-bit index in 4 colors palette\n");
-	printf("    4	           4-bits index in 16 colors palette\n");
-	printf("    8	           8 bits RGB 256 colors (format: [G:3|R:3|B2]; default)\n");
-	printf("    16	           16-bits RGB colors  (format: [G:5|R:5|B5])\n");
-	printf(" -color ?         Color mode for bitmap export (override -bpc)\n");
-	printf("    p1             1-bit black & white (same as -bpc 1)\n");
-	printf("    p2             2-bit palette (4 colors; same as -bpc 2)\n");
-	printf("    p4             4-bit palette (16 colors; same as -bpc 4)\n");
-	printf("    p6             6-bit palette (64 colors; v9990 only)\n");
-	printf("    rgb8           8-bit RGB (256 colors; same as -bpc 8)\n");
-	printf("    rgb16          16-bit RGB (32768 colors; same as -bpc 16; v9990 only)\n");
-	printf("    yjk            8-bit YJK decoder (19268 colors; width must be a multiple of 4)\n");
-	printf("    yjkp           8-bit YJK Decoder + palette (12615 colors; width must be a multiple of 4)\n");
-	printf("    yuv            8-bit YUV decoder (19268 colors; width must be a multiple of 4; v9990 only)\n");
-	printf("    yuvp           8-bit YUV Decoder + palette (12615 colors; width must be a multiple of 4; v9990 only)\n");
-	printf(" -pal ?           Palette to use for 16 colors mode\n");
-	printf("    msx1           Use default MSX1 palette\n");
-	printf("    custom         Generate a custom palette and add it to the output file\n");
-	printf("    input n [c1 c2 ...] Use the following colors for conversion\n");
-	printf("    partial n [c1 c2 ...] Use the following colors as base for custom palette\n");
-	printf(" --palcount n     Number of color in the custom palette to create (default: 15)\n");
-	printf(" --paloff n       Index offset of the palette (default: 1)\n");
-	printf(" --pal24          Use 24-bits palette (for v9990; default: false)\n");
-	printf(" --palcrop        Generate the palette only from the exported area instead of the whole image (bitmap mode; default: false)\n");
-	printf(" --palmod s c     Create a modified version of the palette (percentage of scale and contrast)\n");
-	printf(" -dither ?        Dithering method (for 1-bit color only)\n");
-	printf("    none           No dithering (default)\n");
-	printf("    floyd          Floyd & Steinberg error diffusion algorithm\n");
-	printf("    bayer4         Bayer ordered dispersed dot dithering (order 2 – 4x4 - dithering matrix)\n");
-	printf("    bayer8         Bayer ordered dispersed dot dithering (order 3 – 8x8 - dithering matrix)\n");
-	printf("    bayer16        Bayer ordered dispersed dot dithering (order 4 – 16x16 dithering matrix)\n");
-	printf("    cluster6       Ordered clustered dot dithering (order 3 - 6x6 matrix)\n");
-	printf("    cluster8       Ordered clustered dot dithering (order 4 - 8x8 matrix)\n");
-	printf("    cluster16      Ordered clustered dot dithering (order 8 - 16x16 matrix)\n");
-	printf("\n");
-	printf("Transformations\n");
-	printf(" -vflip           Vertical flip\n");
-	printf(" -hflip           Horizontal flip\n");
-	printf(" -rot x           Rotate image by X° (positive integer value)\n");
-	printf(" -resize x y      Resize the image to the given width & height (before starting export)\n");
-	printf(" -filter ?        Resize image filter\n");
-	printf("    box            Box, pulse, Fourier window, 1st order (constant) B-Spline\n");
-	printf("    bilinear       Bilinear filter\n");
-	printf("    bspline        4th order(cubic) B - Spline\n");
-	printf("    bicubic        Mitchell and Netravali's two-param cubic filter\n");
-	printf("    catmull        Catmull - Rom spline, Overhauser spline (default)\n");
-	printf("    lanczos        Lanczos - windowed sinc filter\n");
-	printf(" -compress ?      Compress mode\n");
-	printf("    none           No compression (default)\n");
-	printf("    crop16         Crop image to non transparent area (4-bits, max size 16x16)\n");
-	printf("    cropline16     Crop image to non transparent area (4-bits per line, max size 16x16)\n");
-	printf("    crop32         Crop image to non transparent area (5-bits, max size 32x32)\n");
-	printf("    cropline32     Crop image to non transparent area (5-bits per line, max size 32x32)\n");
-	printf("    crop256        Crop image to non transparent area (8-bits, max size 256x256)\n");
-	printf("    cropline256    Crop image to non transparent area (8-bits per line, max size 256x256)\n");
-	printf("    rle0           Run-length encoding of transparent blocs (7-bits for block length)\n");
-	printf("    rle4           Run-length encoding for all colors (4-bits for block length)\n");
-	printf("    rle8           Run-length encoding for all colors (8-bits for block length)\n");
-	printf("    rlep           Pattern based run-length encoding (6-bits for block length)\n");
-	printf("    auto           Determine a good compression method according to parameters\n");
-	printf("    best           Search for best compressor according to input parameters (smallest data)\n");
-	printf("    pletter        Pletter v0.5c1 by XL2S Entertainment\n");
-	printf(" -skip            Skip empty sprites (default: false)\n");
-	printf("\n");
-	printf("Exporter options:\n");
-	printf(" -data ?          Text format for numbers\n");
-	printf("    dec            Decimal data (c & asm)\n");
-	printf("    hexa           Default hexadecimal data (depend on langage; default)\n");
-	printf("    hexa0x         Hexadecimal data (0xFF; c & asm)\n");
-	printf("    hexaH          Hexadecimal data (0FFh; asm only)\n");
-	printf("    hexa$          Hexadecimal data ($FF; asm only)\n");
-	printf("    hexa#          Hexadecimal data (#FF; asm only)\n");
-	printf("    bin            Binary data (11001100b; asm only)\n");
-	printf(" -asm ?           Assembler number format\n");
-	printf("    sdasz80        SDCC format (default)\n");
-	printf("    tniasm         tniASM format\n");
-	printf("    asmsx          asMSX format\n");
-	printf("    sjasm          Sjasm format\n");
-	printf(" -idx             Add images index table (default: false)\n");
-	printf(" -notitle         Don't print the ASCII-art title in top of exported text file\n");
-	printf(" -nodate          Don't print the generation date\n");
-	printf(" -copy (file)     Add copyright information from text file\n");
-	printf("                   If file name is empty, search for <inputFile>.txt\n");
-	printf(" -head            Add a header table contening input parameters (default: false)\n");
-	printf(" -bload           Add header for BLOAD image (default: false)\n");
-	printf(" -font x y f l    Add font header (default: false)\n");
-	printf("                   x/y: Font width/heigt in pixels\n");
-	printf("                   f/l: ASCII code of the first/last character to export\n");
-	printf("                   Can be character (like: &) or hexadecimal value (0xFF format)\n");
-	printf(" -at x            Data starting address (can be decimal or hexadecimal starting with '0x')\n");
-	printf(" -def             Add defines for each table\n");
-	printf(" -ret0            Program return 0 for success instead of data size (default: data size)\n");
-	printf("\n");
-	printf("GM1 & GM2 specific options:\n");
-	printf(" -offset x        Offset of layout index for GM1 et GM2 mode (default: 0)\n");
-	printf(" --tilesComp      Compress also names/layout table (default: false)\n");
-	printf(" --tilesUnique    Export all tiles as unique (default: false)\n");
-	printf(" --noTilesName    Exclude name table (default: false)\n");
-	printf(" --noTilesPattern Exclude pattern table (default: false)\n");
-	printf(" --noTilesColor   Exclude color table (default: false)\n");
-	printf("\n");
-	printf("GM2i specific options:\n");
-	printf(" -flickerPenalty n Luminance flicker penalty (0-100; 0=off, 100=identical colors)\n");
-	printf("\n");
-	printf("MGLV options:\n");
-	printf(" -mglvHead x      File header\n");
-	printf("    full          Full data header (default)\n");
-	printf("    short         Short data header without image information\n");
-	printf("    none          No header\n");
-	printf(" -mglvSeg x       Segment size (default: 8)\n");
-	printf(" -mglvFreq x      Movie frequency (default: 60)\n");
-	printf(" -mglvTime x      Duration of image in screen frames (default: 5, for 12 fps at 60 Hz)\n");
-	printf(" -mglvLoop        \n");
-	printf(" -mglvMinSkip x   Minimal size of skip chunk (default: 8)\n");
-	printf(" -mglvMinFill x   Minimal size of fill chunk (default: 60)\n");
-}
+	const c8* Names; ///< Command line names (NULL: help text)
+	const c8* Desc;  ///< Description (help)
+	MSXi_Mode Mode;  ///< Exporter mode
+	i32       Bpc;   ///< Bits per color (0: keep the current color mode)
+	ColorMode Color; ///< Color mode
+};
+
+const ModePreset g_ModePresets[] =
+{
+	{ "bmp",                      "Export image as bitmap (default)",                              MODE_Bitmap, 0, COLORMODE_RGB8 },
+	{ "txt",                      "Generate all tables for Text mode 1 or 2 (Screen 0)",           MODE_Text,   1, COLORMODE_P1 },
+	{ "gm1",                      "Generate all tables for Graphic mode 1 (Screen 1)",             MODE_GM1,    4, COLORMODE_P4 },
+	{ "gm2",                      "Generate all tables for Graphic mode 2 or 3 (Screen 2 or 4)",   MODE_GM2,    4, COLORMODE_P4 },
+	{ "gm2i",                     "Generate all tables for Graphic mode 2 with interlaced colors", MODE_GM2i,   4, COLORMODE_P4 },
+	{ "sprt",                     "Export 16x16 sprites with specific block ordering",             MODE_Sprite, 0, COLORMODE_RGB8 },
+	{ "mglv",                     "MGLV video format from multiple image",                         MODE_MGLV,   0, COLORMODE_RGB8 },
+	{ NULL,                       "Can also be any of those presets:",                             MODE_Bitmap, 0, COLORMODE_RGB8 },
+	{ "sc0|t1",                   "Screen mode 0 (text, 40x24)",                                   MODE_Text,   1, COLORMODE_P1 },
+	{ "sc1",                      "Screen mode 1 (tile, 32x24)",                                   MODE_GM1,    4, COLORMODE_P4 },
+	{ "sc2",                      "Screen mode 2 (tile, 32x24)",                                   MODE_GM2,    4, COLORMODE_P4 },
+	{ "sc0_w80|t2",               "Screen mode 0 (text, 80x24)",                                   MODE_Text,   2, COLORMODE_P2 },
+	{ "sc4|gm3",                  "Screen mode 4 (tile, 32x24)",                                   MODE_GM2,    4, COLORMODE_P4 },
+	{ "sc5|gm4",                  "Screen mode 5 (bmp, 256x212, 16 colors)",                       MODE_Bitmap, 4, COLORMODE_P4 },
+	{ "sc6|gm5",                  "Screen mode 6 (bmp, 512x212, 4 colors)",                        MODE_Bitmap, 2, COLORMODE_P2 },
+	{ "sc7|gm6",                  "Screen mode 7 (bmp, 512x212, 16 colors)",                       MODE_Bitmap, 4, COLORMODE_P4 },
+	{ "sc8|gm7",                  "Screen mode 8 (bmp, 256x212, 256 colors)",                      MODE_Bitmap, 8, COLORMODE_RGB8 },
+	{ "sc10|sc11|yjkp",           "Screen mode 10 (bmp, 256x212, 12499 colors)",                   MODE_Bitmap, 8, COLORMODE_YJKP },
+	{ "sc12|yjk",                 "Screen mode 12 (bmp, 256x212, 19268 colors)",                   MODE_Bitmap, 8, COLORMODE_YJK },
+	{ "b0|b1|b2|b3|b4|b5|b6|b7", "V9990's bitmap screen mode (same as bmp)",                      MODE_Bitmap, 0, COLORMODE_RGB8 },
+};
+
+/// Color mode preset (-bpc and -color)
+struct ColorPreset
+{
+	const c8* Names; ///< Command line names
+	const c8* Desc;  ///< Description (help)
+	ColorMode Color; ///< Color mode
+	i32       Bpc;   ///< Bits per color
+};
+
+const ColorPreset g_BpcPresets[] =
+{
+	{ "1",  "1-bit black & white (0: tranparency or black, 1: other colors)", COLORMODE_P1,    1 },
+	{ "2",  "2-bit index in 4 colors palette",                                COLORMODE_P2,    2 },
+	{ "4",  "4-bits index in 16 colors palette",                              COLORMODE_P4,    4 },
+	{ "8",  "8 bits RGB 256 colors (format: [G:3|R:3|B2]; default)",          COLORMODE_RGB8,  8 },
+	{ "16", "16-bits RGB colors  (format: [G:5|R:5|B5])",                     COLORMODE_RGB16, 16 },
+};
+
+const ColorPreset g_ColorPresets[] =
+{
+	{ "p1",    "1-bit black & white (same as -bpc 1)",                                                COLORMODE_P1,    1 },
+	{ "p2",    "2-bit palette (4 colors; same as -bpc 2)",                                            COLORMODE_P2,    2 },
+	{ "p4",    "4-bit palette (16 colors; same as -bpc 4)",                                           COLORMODE_P4,    4 },
+	{ "p6",    "6-bit palette (64 colors; v9990 only)",                                               COLORMODE_P6,    8 },
+	{ "rgb8",  "8-bit RGB (256 colors; same as -bpc 8)",                                              COLORMODE_RGB8,  8 },
+	{ "rgb16", "16-bit RGB (32768 colors; same as -bpc 16; v9990 only)",                              COLORMODE_RGB16, 16 },
+	{ "yjk",   "8-bit YJK decoder (19268 colors; width must be a multiple of 4)",                     COLORMODE_YJK,   8 },
+	{ "yjkp",  "8-bit YJK Decoder + palette (12615 colors; width must be a multiple of 4)",           COLORMODE_YJKP,  8 },
+	{ "yuv",   "8-bit YUV decoder (19268 colors; width must be a multiple of 4; v9990 only)",         COLORMODE_YUV,   8 },
+	{ "yuvp",  "8-bit YUV Decoder + palette (12615 colors; width must be a multiple of 4; v9990 only)", COLORMODE_YUVP, 8 },
+};
+
+/// Layer type (-l)
+struct LayerType
+{
+	const c8* Names;   ///< Command line names (NULL: help text)
+	const c8* Desc;    ///< Description (help)
+	bool      Size16;  ///< 16x16 sprites
+	bool      Include; ///< Include the given colors (or exclude them)
+};
+
+const LayerType g_LayerTypes[] =
+{
+	{ "i8",  "Include 8x8 sprites layer with only provided colors",              false, true },
+	{ "i16", "Include 16x16 sprites layer with only provided colors",            true,  true },
+	{ "e8",  "Exclude 8x8 sprites layer with all colors but the provided ones",   false, false },
+	{ "e16", "Exclude 16x16 sprites layer with all colors but the provided ones", true,  false },
+	{ "gm2", "Tiles layout layer (GM1 & GM2 modes; nx/ny are in pixels)",        false, true },
+	{ NULL,  " sx/sy is layer start position in pixel in a block",                false, false },
+	{ NULL,  " nx/ny is layer size in sprite count (1 equal 8 or 16 according to sprite size; in pixels for gm2 layers)", false, false },
+	{ NULL,  " Colors are in RGB 24 bits format (0xFFFFFF)",                      false, false },
+};
+
+/// Special values of -compress
+const i64 COMPRESS_AUTO = -1; ///< Determine a good compression method
+const i64 COMPRESS_BEST = -2; ///< Search for best compressor
+
+//-----------------------------------------------------------------------------
+// Main
+//-----------------------------------------------------------------------------
 
 // Debug
 //const char* ARGV[] = { "", "testcases/cars.png", "-out", "testcases/sprt_car_1.h", "-pos", "0", "0", "-size", "13", "11", "-num", "16", "1", "-name", "g_Car1", "-trans", "0xE300E3", "-compress", "cropline16", "-copy", "testcases/cmsx.txt" };
@@ -369,690 +176,252 @@ int main(int argc, const char* argv[])
 	argv = ARGV;
 #endif
 
-	MSX::FileFormat outFormat = MSX::FILEFORMAT_Auto;
+	MSX::ExportTarget outFormat = MSX::EXPORT_None; // None: auto-detected from the output file extension
 	ExportParameters param;
-	i32 i;
 	bool bAutoCompress = false;
 	bool bBestCompress = false;
+	bool bCopyDefault = false;
 
-	// Search for -help option
-	for (i32 i = 1; i < argc; ++i)
+	// Compressors: bitmap ones, then the generic packers
+	MSX::CLIValues compValues =
 	{
-		if (MSX::StrEqual(argv[i], "-help"))
-		{
-			PrintHelp();
-			return 0;
-		}
-	}
-
-	// Error check
-	if (argc < 2)
+		{ "none",        MSX::COMPRESS_None,        "No compression (default)" },
+		MSX::CLIValueText("Bitmap mode:"),
+	};
+	for (const MSXiCompressorInfo& c : g_MSXiCompressors)
+		compValues.push_back({ c.Option, c.Id, c.Help, "" });
+	compValues.insert(compValues.end(),
 	{
-		printf("Error: No enough parameters!\n");
-		PrintHelp();
-		return 0;
-	}
-	param.inFile = argv[1];
+		{ "auto",        COMPRESS_AUTO,             "Determine a good compression method according to parameters" },
+		{ "best",        COMPRESS_BEST,             "Search for best compressor according to input parameters (smallest data)" },
+		MSX::CLIValueText("Sprite, GM1, GM2, GM2i and text modes:"),
+	});
+	for (const std::unique_ptr<MSX::Packer>& p : MSX::GetPackers())
+		compValues.push_back({ p->GetName(), p->GetId(), MSX::Format("%s (unpack: %s)", p->GetDesc(), p->GetUnpacker()), "" });
 
+	MSX::CLI cli("MSXimg", MSXi_VERSION, "Image converter for MSX development");
+	cli.SetUsage("MSXimg <filename> [options]");
+	cli.SetWidth(16);
 
-	//-------------------------------------------------------------------------
-	// Parse parameters
-	for(i = 2; i < argc; i++)
-	{
-		i32 requiredArgs = GetRequiredArgCount(argv[i]);
-		if ((requiredArgs >= 0) && (i + requiredArgs >= argc))
-		{
-			printf("Error: Option %s requires %i argument(s).\n", argv[i], requiredArgs);
-			return 1;
-		}
-
-		if (MSX::StrEqual(argv[i], "-out")) // Output filename
-		{
-			param.outFile = argv[++i];
-		}
-		else if (MSX::StrEqual(argv[i], "-format")) // Output format
-		{
-			i++;
-			if (MSX::StrEqual(argv[i], "auto"))
-				outFormat = MSX::FILEFORMAT_Auto;
-			else if (MSX::StrEqual(argv[i], "c") || MSX::StrEqual(argv[i], "h"))
-				outFormat = MSX::FILEFORMAT_C;
-			else if (MSX::StrEqual(argv[i], "asm"))
-				outFormat = MSX::FILEFORMAT_Asm;
-			else if (MSX::StrEqual(argv[i], "bas"))
-				outFormat = MSX::FILEFORMAT_BASIC;
-			else if (MSX::StrEqual(argv[i], "bin"))
-				outFormat = MSX::FILEFORMAT_Bin;
-		}
-		else if(MSX::StrEqual(argv[i], "-pos")) // Extract start position
-		{
-			param.posX = GetValue(argv[++i]);
-			param.posY = GetValue(argv[++i]);
-		}
-		else if(MSX::StrEqual(argv[i], "-size")) // Block size
-		{
-			param.sizeX = GetValue(argv[++i]);
-			param.sizeY = GetValue(argv[++i]);
-		}
-		else if (MSX::StrEqual(argv[i], "-gap")) // Gap between blocks
-		{
-			param.gapX = GetValue(argv[++i]);
-			param.gapY = GetValue(argv[++i]);
-		}		
-		else if(MSX::StrEqual(argv[i], "-num")) // Column/rows blocks count
-		{
-			param.numX = GetValue(argv[++i]);
-			param.numY = GetValue(argv[++i]);
-		}
-		else if (MSX::StrEqual(argv[i], "-name")) // Data table name
-		{
-			param.tabName = argv[++i];
-		}
-		else if(MSX::StrEqual(argv[i], "-bpc")) // Byte per color
-		{
-			param.bpc = GetValue(argv[++i]);
-			switch (param.bpc)
+	cli.Add({
+		//.....................................................................
+		MSX::CLIGroup("General options:"),
+		MSX::CLIPositional("filename", "Input filename. Can be 8, 16, 24 or 32 bits image\nSupported format: BMP, JPEG, PCX, PNG, TGA, PSD, GIF, etc.", MSX::Bind(param.inFile)),
+		{ "-out",    "outFile", "Output filename", MSX::Bind(param.outFile) },
+		{ "-format", "?",       "Output file format", MSX::Choice(outFormat, {
+			{ "auto", MSX::EXPORT_None,  "Auto-detected from output file extension (default)" },
+			{ "c|h",  MSX::EXPORT_C,     "C header file output (auto selected for .H or .INC file)" },
+			{ "asm",  MSX::EXPORT_Asm,   "Assembler header file output (auto selected for .ASM or .S file)" },
+			{ "bas",  MSX::EXPORT_BASIC, "BASIC listing file output (auto selected for .BAS or .LST file)" },
+			{ "bin",  MSX::EXPORT_Bin,   "Raw binary data image (auto selected for .BIN, .DAT or .RAW file)" } }) },
+		{ "-name",   "name",    "Name of the table to generate", MSX::Bind(param.tabName) },
+		{ "-mode",   "?",       "Exporter mode", MSX::ChoiceTable(g_ModePresets, [&param](const ModePreset& p, MSX::CLIArgs&)
 			{
-			case 1:		param.colorMode = COLORMODE_P1; break;
-			case 2:		param.colorMode = COLORMODE_P2; break;
-			case 4:		param.colorMode = COLORMODE_P4; break;
-			case 8:		param.colorMode = COLORMODE_RGB8; break;
-			case 16:	param.colorMode = COLORMODE_RGB16; break;
-			}
-		}
-		else if (MSX::StrEqual(argv[i], "-color")) // Color mode
-		{
-			i++;
-			if (MSX::StrEqual(argv[i], "p1"))
-			{
-				param.colorMode = COLORMODE_P1;
-				param.bpc = 1;
-			}
-			else if (MSX::StrEqual(argv[i], "p2"))
-			{
-				param.colorMode = COLORMODE_P2;
-				param.bpc = 2;
-			}
-			else if (MSX::StrEqual(argv[i], "p4"))
-			{
-				param.colorMode = COLORMODE_P4;
-				param.bpc = 4;
-			}
-			else if (MSX::StrEqual(argv[i], "p6"))
-			{
-				param.colorMode = COLORMODE_P6;
-				param.bpc = 8;
-			}
-			else if (MSX::StrEqual(argv[i], "rgb8"))
-			{
-				param.colorMode = COLORMODE_RGB8;
-				param.bpc = 8;
-			}
-			else if (MSX::StrEqual(argv[i], "rgb16"))
-			{
-				param.colorMode = COLORMODE_RGB16;
-				param.bpc = 16;
-			}
-			else if (MSX::StrEqual(argv[i], "yjk"))
-			{
-				param.colorMode = COLORMODE_YJK;
-				param.bpc = 8;
-			}
-			else if (MSX::StrEqual(argv[i], "yjkp"))
-			{
-				param.colorMode = COLORMODE_YJKP;
-				param.bpc = 8;
-			}
-			else if (MSX::StrEqual(argv[i], "yuv"))
-			{
-				param.colorMode = COLORMODE_YUV;
-				param.bpc = 8;
-			}
-			else if (MSX::StrEqual(argv[i], "yuvp"))
-			{
-				param.colorMode = COLORMODE_YUVP;
-				param.bpc = 8;
-			}
-			else
-			{
-				printf("Error: Unknown color mode '%s'!\n", argv[i]);
-				return 1;
-			}
-		}
-		else if(MSX::StrEqual(argv[i], "-trans")) // Use transparency color
-		{
-			sscanf(argv[++i], "%i", &param.transColor);
-			param.bUseTrans = true;
-		}
-		else if (MSX::StrEqual(argv[i], "-opacity")) // Use opacity color
-		{
-			sscanf(argv[++i], "%i", &param.opacityColor);
-			param.bUseOpacity = true;
-		}
-		else if (MSX::StrEqual(argv[i], "-pal")) // Palette type
-		{
-			i++;
-			if (MSX::StrEqual(argv[i], "msx1"))
-				param.palType = PALETTE_MSX1;
-			else if (MSX::StrEqual(argv[i], "msx2"))
-				param.palType = PALETTE_MSX2;
-			else if (MSX::StrEqual(argv[i], "custom"))
-				param.palType = PALETTE_Custom;
-			else if (MSX::StrEqual(argv[i], "input"))
-			{
-				param.palType = PALETTE_Input;
-				if (i + 1 >= argc)
+				param.mode = p.Mode;
+				if (p.Bpc)
 				{
-					printf("Error: Palette input requires a color count.\n");
-					return 1;
+					param.bpc = p.Bpc;
+					param.colorMode = p.Color;
 				}
-				param.palInCount = GetValue(argv[++i]);
-				if ((param.palInCount < 1) || (param.palInCount > 64) || (i + param.palInCount >= argc))
-				{
-					printf("Error: Palette input count must be between 1 and 64 and include that many color values.\n");
-					return 1;
-				}
+			}) },
+		{ "-pos",    "x y",     "Start position in the input image",                       MSX::Bind(param.posX, param.posY) },
+		{ "-size",   "x y",     "Width/height of a block to export (if 0, use image size)", MSX::Bind(param.sizeX, param.sizeY) },
+		{ "-num",    "x y",     "Number of block to export (columns/rows number)",         MSX::Bind(param.numX, param.numY) },
+		{ "-gap",    "x y",     "Gap between blocks in pixels",                            MSX::Bind(param.gapX, param.gapY) },
+		{ "-l",      "? sx sy nx ny col1 [col2 col3 ...]", "\nLayer including the given color(s) (coordinate are relative to each expoted block)", MSX::ChoiceTable(g_LayerTypes, [&param](const LayerType& t, MSX::CLIArgs& a)
+			{
+				Layer l;
+				l.size16 = t.Size16;
+				l.include = t.Include;
+				a.ReadAll(l.posX, l.posY);
+				l.numX = a.UInt();
+				l.numY = a.UInt();
+				while (a.HasValue() && !a.HasError())
+					l.colors.push_back(a.UInt());
+				if (l.colors.size() == 0)
+					l.colors.push_back(t.Include ? 0xFFFFFF : 0x000000);
+				param.layers.push_back(l);
+			}) },
+		MSX::CLIReturnSize(),
+		{ "-ret0",   "",        "Return 0 on success and 1 on error (default; kept for compatibility)" },
+		MSX::CLIHelp(),
+
+		//.....................................................................
+		MSX::CLIGroup("Color options:"),
+		{ "-trans",   "color",  "Transparency color (in RGB 24 bits format : 0xFFFFFF)", MSX::Bind(param.transColor) + MSX::Flag(param.bUseTrans) },
+		{ "-opacity", "color",  "Opacity color (in RGB 24 bits format : 0xFFFFFF). All other colors are considered transparent", MSX::Bind(param.opacityColor) + MSX::Flag(param.bUseOpacity) },
+		{ "-bpc",     "?",      "Number of bits per color for the output image", MSX::ChoiceTable(g_BpcPresets, [&param](const ColorPreset& p, MSX::CLIArgs&) { param.colorMode = p.Color; param.bpc = p.Bpc; }) },
+		{ "-color",   "?",      "Color mode for bitmap export (override -bpc)",                            MSX::ChoiceTable(g_ColorPresets, [&param](const ColorPreset& p, MSX::CLIArgs&) { param.colorMode = p.Color; param.bpc = p.Bpc; }) },
+		{ "-pal",     "?",      "Palette to use for 16 colors mode", MSX::ChoiceCall({
+			{ "msx1",    PALETTE_MSX1,    "Use default MSX1 palette" },
+			{ "msx2",    PALETTE_MSX2,    "Use default MSX2 palette" },
+			{ "custom",  PALETTE_Custom,  "Generate a custom palette and add it to the output file" },
+			{ "input",   PALETTE_Input,   "Use the following colors for conversion",             "n [c1 c2 ...]" },
+			{ "partial", PALETTE_Partial, "Use the following colors as base for custom palette", "n [c1 c2 ...]" } },
+			[&param](const MSX::CLIValue& v, MSX::CLIArgs& a)
+			{
+				param.palType = (PaletteType)v.Value;
+				if (v.Args.empty())
+					return;
+				param.palInCount = (i32)a.Int(1, 64);
 				param.palInput.clear();
-				for (i32 j = 0; j < param.palInCount; j++)
-					param.palInput.push_back(GetValue(argv[++i]));
-				param.palOutCount = param.palInCount;
-			}
-			else if (MSX::StrEqual(argv[i], "partial"))
+				for (i32 j = 0; (j < param.palInCount) && !a.HasError(); j++)
+					param.palInput.push_back(a.UInt());
+				if (param.palType == PALETTE_Input)
+					param.palOutCount = param.palInCount;
+			}) },
+		{ "--palcount|-palcount", "n", "Number of color in the custom palette to create (default: 15)", MSX::Bind(param.palOutCount) },
+		{ "--paloff|-paloff",     "n", "Index offset of the palette (default: 1)",                      MSX::Bind(param.palOffset) },
+		{ "--pal24|-pal24",       "",  "Use 24-bits palette (for v9990; default: false)",               MSX::Flag(param.pal24) },
+		{ "--palcrop|-palcrop",   "",  "Generate the palette only from the exported area instead of the whole image (bitmap mode; default: false)", MSX::Flag(param.bPalCrop) },
+		{ "--palmod|-palmod",     "s c", "Create a modified version of the palette (percentage of scale and contrast)", MSX::Call([&param](MSX::CLIArgs& a)
 			{
-				param.palType = PALETTE_Partial;
-				if (i + 1 >= argc)
-				{
-					printf("Error: Partial palette requires a color count.\n");
-					return 1;
-				}
-				param.palInCount = GetValue(argv[++i]);
-				if ((param.palInCount < 1) || (param.palInCount > 64) || (i + param.palInCount >= argc))
-				{
-					printf("Error: Partial palette count must be between 1 and 64 and include that many color values.\n");
-					return 1;
-				}
-				param.palInput.clear();
-				for (i32 j = 0; j < param.palInCount; j++)
-					param.palInput.push_back(GetValue(argv[++i]));
-			}
-		}
-		else if (MSX::StrEqual(argv[i], "--palcount") || MSX::StrEqual(argv[i], "-palcount")) // Palette count
-		{
-			param.palOutCount = GetValue(argv[++i]);
-		}		
-		else if (MSX::StrEqual(argv[i], "--paloff") || MSX::StrEqual(argv[i], "-paloff")) // Palette offset
-		{
-			param.palOffset = GetValue(argv[++i]);
-		}
-		else if (MSX::StrEqual(argv[i], "--pal24") || MSX::StrEqual(argv[i], "-pal24")) // Palette 24b
-		{
-			param.pal24 = true;
-		}
-		else if (MSX::StrEqual(argv[i], "--palcrop") || MSX::StrEqual(argv[i], "-palcrop")) // Palette from exported area
-		{
-			param.bPalCrop = true;
-		}
-		else if (MSX::StrEqual(argv[i], "--palmod") || MSX::StrEqual(argv[i], "-palmod")) // Palette scale
-		{
-			PaletteMod mod;
-			mod.id = (i32)param.palMod.size();
-			mod.scale = GetValue(argv[++i]);
-			mod.contrast = GetValue(argv[++i]);
-			param.palMod.push_back(mod);
-		}
-		else if(MSX::StrEqual(argv[i], "-compress")) // Compression method
-		{
-			i++;
-			if (MSX::StrEqual(argv[i], "crop16"))
-				param.comp = MSX::COMPRESS_Crop16;
-			else if (MSX::StrEqual(argv[i], "cropline16"))
-				param.comp = MSX::COMPRESS_CropLine16;
-			else if (MSX::StrEqual(argv[i], "crop32"))
-				param.comp = MSX::COMPRESS_Crop32;
-			else if (MSX::StrEqual(argv[i], "cropline32"))
-				param.comp = MSX::COMPRESS_CropLine32;
-			else if (MSX::StrEqual(argv[i], "crop256"))
-				param.comp = MSX::COMPRESS_Crop256;
-			else if (MSX::StrEqual(argv[i], "cropline256"))
-				param.comp = MSX::COMPRESS_CropLine256;
-			else if (MSX::StrEqual(argv[i], "rle0"))
-				param.comp = MSX::COMPRESS_RLE0;
-			else if (MSX::StrEqual(argv[i], "rle4"))
-				param.comp = MSX::COMPRESS_RLE4;
-			else if (MSX::StrEqual(argv[i], "rle8"))
-				param.comp = MSX::COMPRESS_RLE8;
-			else if (MSX::StrEqual(argv[i], "rlep"))
-				param.comp = MSX::COMPRESS_RLEp;
-			else if (MSX::StrEqual(argv[i], "pletter"))
-				param.comp = MSX::COMPRESS_Pletter;
-			else if (MSX::StrEqual(argv[i], "auto"))
-				bAutoCompress = true;
-			else if (MSX::StrEqual(argv[i], "best"))
-				bBestCompress = true;
-			else
-				param.comp = MSX::COMPRESS_None;
-		}
-		else if (MSX::StrEqual(argv[i], "-dither")) // Dithering method
-		{
-			i++;
-			if (MSX::StrEqual(argv[i], "none"))
-				param.dither = DITHER_None;
-			else if (MSX::StrEqual(argv[i], "floyd"))
-				param.dither = DITHER_Floyd;
-			else if (MSX::StrEqual(argv[i], "bayer4"))
-				param.dither = DITHER_Bayer4;
-			else if (MSX::StrEqual(argv[i], "bayer8"))
-				param.dither = DITHER_Bayer8;
-			else if (MSX::StrEqual(argv[i], "bayer16"))
-				param.dither = DITHER_Bayer16;
-			else if (MSX::StrEqual(argv[i], "cluster6"))
-				param.dither = DITHER_Cluster6;
-			else if (MSX::StrEqual(argv[i], "cluster8"))
-				param.dither = DITHER_Cluster8;
-			else if (MSX::StrEqual(argv[i], "cluster16"))
-				param.dither = DITHER_Cluster16;
-		}
-		else if(MSX::StrEqual(argv[i], "-data")) // Text data format
-		{
-			i++;
-			if(MSX::StrEqual(argv[i], "dec"))
-				param.format = MSX::DATAFORMAT_Decimal;
-			else if(MSX::StrEqual(argv[i], "hexa"))
-				param.format = MSX::DATAFORMAT_Hexa;
-			else if(MSX::StrEqual(argv[i], "hexa0x"))
-				param.format = MSX::DATAFORMAT_HexaC;
-			else if(MSX::StrEqual(argv[i], "hexaH"))
-				param.format = MSX::DATAFORMAT_HexaASM;
-			else if(MSX::StrEqual(argv[i], "hexa$"))
-				param.format = MSX::DATAFORMAT_HexaPascal;
-			else if (MSX::StrEqual(argv[i], "hexa&H"))
-				param.format = MSX::DATAFORMAT_HexaBasic;
-			else if (MSX::StrEqual(argv[i], "hexa&"))
-				param.format = MSX::DATAFORMAT_HexaAnd;
-			else if (MSX::StrEqual(argv[i], "hexa#"))
-				param.format = MSX::DATAFORMAT_HexaSharp;
-			else if (MSX::StrEqual(argv[i], "hexaraw"))
-				param.format = MSX::DATAFORMAT_HexaRaw;
-			else if(MSX::StrEqual(argv[i], "bin"))
-				param.format = MSX::DATAFORMAT_Binary;
-			else if (MSX::StrEqual(argv[i], "bin0b"))
-				param.format = MSX::DATAFORMAT_BinaryC;
-			else if (MSX::StrEqual(argv[i], "binB"))
-				param.format = MSX::DATAFORMAT_BinaryASM;
-		}
-		else if (MSX::StrEqual(argv[i], "-asm")) // Text data format
-		{
-			i++;
-			if (MSX::StrEqual(argv[i], "sdasz80"))
-				param.syntax = MSX::ASMSYNTAX_sdasz80;
-			else if (MSX::StrEqual(argv[i], "tniasm"))
-				param.syntax = MSX::ASMSYNTAX_tniASM;
-			else if (MSX::StrEqual(argv[i], "asmsx"))
-				param.syntax = MSX::ASMSYNTAX_asMSX;
-			else if (MSX::StrEqual(argv[i], "sjasm"))
-				param.syntax = MSX::ASMSYNTAX_Sjasm;
-		}
-		else if (MSX::StrEqual(argv[i], "-mode")) // Exporter mode
-		{
-			i++;
-			//.................................................................
-			// Tiles
-			if (MSX::StrInList(argv[i], {"txt", "t1", "sc0"}))
-			{
-				param.mode = MODE_Text;
-				param.bpc = 1;
-				param.colorMode = COLORMODE_P1;
-			}
-			if (MSX::StrInList(argv[i], {"t2", "sc0_w80"}))
-			{
-				param.mode = MODE_Text;
-				param.bpc = 2;
-				param.colorMode = COLORMODE_P2;
-			}
-			else if (MSX::StrInList(argv[i], {"gm1", "sc1"}))
-			{
-				param.mode = MODE_GM1;
-				param.bpc = 4;
-				param.colorMode = COLORMODE_P4;
-			}
-			else if (MSX::StrInList(argv[i], {"gm2", "sc2", "gm3", "sc4"}))
-			{
-				param.mode = MODE_GM2;
-				param.bpc = 4;
-				param.colorMode = COLORMODE_P4;
-			}
-			else if (MSX::StrEqual(argv[i], "gm2i"))
-			{
-				param.mode = MODE_GM2i;
-				param.bpc = 4;
-				param.colorMode = COLORMODE_P4;
-			}
-			//.................................................................
-			// Bitmap
-			else if (MSX::StrInList(argv[i], {"bmp", "b0", "b1", "b2", "b3", "b4", "b5", "b6", "b7"}))
-			{
-				param.mode = MODE_Bitmap;
-			}
-			else if (MSX::StrInList(argv[i], {"gm4", "sc5"}))
-			{
-				param.mode = MODE_Bitmap;
-				param.bpc = 4;
-				param.colorMode = COLORMODE_P4;
-			}
-			else if (MSX::StrInList(argv[i], {"gm5", "sc6"}))
-			{
-				param.mode = MODE_Bitmap;
-				param.bpc = 2;
-				param.colorMode = COLORMODE_P2;
-			}
-			else if (MSX::StrInList(argv[i], {"gm6", "sc7"}))
-			{
-				param.mode = MODE_Bitmap;
-				param.bpc = 4;
-				param.colorMode = COLORMODE_P4;
-			}
-			else if (MSX::StrInList(argv[i], {"gm7", "sc8"}))
-			{
-				param.mode = MODE_Bitmap;
-				param.bpc = 8;
-				param.colorMode = COLORMODE_RGB8;
-			}
-			else if (MSX::StrInList(argv[i], {"yjkp", "sc10", "sc11"}))
-			{
-				param.mode = MODE_Bitmap;
-				param.bpc = 8;
-				param.colorMode = COLORMODE_YJKP;
-			}
-			else if (MSX::StrInList(argv[i], {"yjk", "sc12"}))
-			{
-				param.mode = MODE_Bitmap;
-				param.bpc = 8;
-				param.colorMode = COLORMODE_YJK;
-			}
-			//.................................................................
-			// Sprite
-			else if (MSX::StrEqual(argv[i], "sprt"))
-			{
-				param.mode = MODE_Sprite;
-			}
-			//.................................................................
-			// Movie
-			else if (MSX::StrEqual(argv[i], "mglv"))
-			{
-				param.mode = MODE_MGLV;
-			}
-		}
-		else if (MSX::StrEqual(argv[i], "-skip")) // Skip empty blocks
-		{
-			param.bSkipEmpty = true;
-		}
-		else if (MSX::StrEqual(argv[i], "-idx")) // Index table
-		{
-			param.bAddIndex = true;
-		}
-		else if (MSX::StrEqual(argv[i], "-copy")) // Copyright file
-		{
-			param.bAddCopy = true;
-			if ((i < argc - 1) && *argv[i + 1] != '-')
-			{
-				param.copyFile = argv[++i];
-			}
-			else
-			{
-				param.copyFile = RemoveExt(param.inFile) + ".txt";
-			}
-		}
-		else if (MSX::StrEqual(argv[i], "-head")) // Add export data header
-		{
-			param.bAddHeader = true;
-		}
-		else if (MSX::StrEqual(argv[i], "-font")) // Add font data header
-		{
-			param.bAddFont = true;
-			param.fontX = GetValue(argv[++i]);
-			param.fontY = GetValue(argv[++i]);
-			i++;
-			if(strlen(argv[i]) > 1) // is hexadecimal? (in '0xFF' format)
-				param.fontFirst = (c8)strtol(argv[i], NULL, 16);
-			else
-				param.fontFirst = *argv[i];
-			i++;
-			if (strlen(argv[i]) > 1) // is hexadecimal? (in '0xFF' format)
-				param.fontLast = (c8)strtol(argv[i], NULL, 16);
-			else
-				param.fontLast = *argv[i];
-		}
-		else if (MSX::StrEqual(argv[i], "-at")) // Starting address
-		{
-			param.bStartAddr = true;
-			i++;
-			sscanf(argv[i], "%i", &param.startAddr);
-		}
-		else if (MSX::StrEqual(argv[i], "-def")) // Add C define
-		{
-			param.bDefine= true;
-		}
-		else if (MSX::StrEqual(argv[i], "-ret0")) // Return 0
-		{
-			param.bReturn0 = true;
-		}
-		
-		else if (MSX::StrEqual(argv[i], "-offset")) // Offset
-		{
-			param.offset = GetValue(argv[++i]);
-		}
-		else if (MSX::StrEqual(argv[i], "-notitle")) // Remove title
-		{
-			param.bTitle = false;
-		}
-		else if (MSX::StrEqual(argv[i], "-nodate")) // Remove date
-		{
-			param.bDate = false;
-		}
-		else if (MSX::StrEqual(argv[i], "-l")) // Block layers
-		{
-			Layer l;
-			i++;
-			if (MSX::StrEqual(argv[i], "i8"))
-			{
-				l.size16 = false;
-				l.include = true;
-			}
-			else if (MSX::StrEqual(argv[i], "i16"))
-			{
-				l.size16 = true;
-				l.include = true;
-			}
-			else if (MSX::StrEqual(argv[i], "e8"))
-			{
-				l.size16 = false;
-				l.include = false;
-			}
-			else if (MSX::StrEqual(argv[i], "e16"))
-			{
-				l.size16 = true;
-				l.include = false;
-			}
-			l.posX = GetValue(argv[++i]);
-			l.posY = GetValue(argv[++i]);
-			l.numX = GetValue(argv[++i]);
-			l.numY = GetValue(argv[++i]);
-			while((i < argc - 1) && (argv[i+1][0] != '-'))
-			{
-				u32 c24;
-				sscanf(argv[++i], "%i", &c24);
-				l.colors.push_back(c24);
-			}
-			if (l.colors.size() == 0)
-			{
-				if (l.include)
-					l.colors.push_back(0xFFFFFF);
-				else // LAYER_Exclude
-					l.colors.push_back(0x000000);
-			}
-			param.layers.push_back(l);
-		}
-		else if (MSX::StrEqual(argv[i], "-bload") || MSX::StrEqual(argv[i], "--bload")) // Add header for BLOAD image
-		{
-			param.bBLOAD = true;
-		}
-		else if ((MSX::StrEqual(argv[i], "--tilesComp")) || (MSX::StrEqual(argv[i], "--gm2compnames"))) // GM1/2 names compression
-		{
-			param.bTilesCompressNames = true;
-		}
-		else if ((MSX::StrEqual(argv[i], "--tilesUnique")) || (MSX::StrEqual(argv[i], "--gm2unique"))) // GM1/2 full export
-		{
-			param.bTilesUnique = true;
-			param.bTilesName = false;
-		}
-		else if (MSX::StrEqual(argv[i], "--noTilesName")) // GM2 include name table
-		{
-			param.bTilesName = false;
-		}
-		else if (MSX::StrEqual(argv[i], "--noTilesPattern")) // GM2 include pattern table
-		{
-			param.bTilesPattern = false;
-		}
-		else if (MSX::StrEqual(argv[i], "--noTilesColor")) // GM2 include color table
-		{
-			param.bTilesColor = false;
-		}
-		else if (MSX::StrEqual(argv[i], "-vflip")) // Vertical flip
-		{
-			param.flipV = true;
-		}
-		else if (MSX::StrEqual(argv[i], "-hflip")) // Horizontal flip
-		{
-			param.flipH = true;
-		}
-		else if (MSX::StrEqual(argv[i], "-rot")) // Rotate image by X°
-		{
-			param.rotAngle = (f32)GetValue(argv[++i]);
-		}
-		else if (MSX::StrEqual(argv[i], "-resize")) // Resize the image to the given width & height (before starting export)
-		{
-			param.scaleX = GetValue(argv[++i]);
-			param.scaleY = GetValue(argv[++i]);
-		}
-		else if (MSX::StrEqual(argv[i], "-filter")) // Resize image filter
-		{
-			i++;
-			if (MSX::StrEqual(argv[i], "box"))
-				param.scaleFilter = FILTER_Box;
-			else if (MSX::StrEqual(argv[i], "bilinear"))
-				param.scaleFilter = FILTER_Bilinear;
-			else if (MSX::StrEqual(argv[i], "bspline"))
-				param.scaleFilter = FILTER_BSpline;
-			else if (MSX::StrEqual(argv[i], "bicubic"))
-				param.scaleFilter = FILTER_Bicubic;
-			else if (MSX::StrEqual(argv[i], "catmull"))
-				param.scaleFilter = FILTER_Catmull;
-			else if (MSX::StrEqual(argv[i], "lanczos"))
-				param.scaleFilter = FILTER_Lanczos;
-		}
-		else if (MSX::StrEqual(argv[i], "-flickerPenalty"))
-		{
-			i32 penalty = GetValue(argv[++i]);
-			if ((penalty < 0) || (penalty > 100))
-			{
-				printf("Error: Invalid GM2i flicker penalty (%i)! Must be between 0 and 100.\n", penalty);
-				return 1;
-			}
-			param.gm2iFlickerPenalty = (u8)penalty;
-		}
-		else if (MSX::StrEqual(argv[i], "-mglvHead")) // File header
-		{
-			i++;
-			if (MSX::StrEqual(argv[i], "full"))
-				param.mglvConfig.headerMode = MGLV_HEADER_FULL;
-			else if (MSX::StrEqual(argv[i], "short"))
-				param.mglvConfig.headerMode = MGLV_HEADER_SHORT;
-			else if (MSX::StrEqual(argv[i], "none"))
-				param.mglvConfig.headerMode = MGLV_HEADER_NONE;
-		}
-		else if (MSX::StrEqual(argv[i], "-mglvSeg")) // Segment size
-		{
-			param.mglvConfig.segmentSize = GetValue(argv[++i]);
-		}
-		else if (MSX::StrEqual(argv[i], "-mglvFreq")) // Movie frequency
-		{
-			param.mglvConfig.freq = GetValue(argv[++i]);
-		}
-		else if (MSX::StrEqual(argv[i], "-mglvTime")) // 
-		{
-			param.mglvConfig.frameSkip = GetValue(argv[++i]);
-		}
-		else if (MSX::StrEqual(argv[i], "-mglvLoop")) // 
-		{
-			param.mglvConfig.isLooping = true;
-		}
-		else if (MSX::StrEqual(argv[i], "-mglvMinSkip")) // Minimal size of skip chunk (default: 8)
-		{
-			param.mglvConfig.minSkip = GetValue(argv[++i]);
-		}
-		else if (MSX::StrEqual(argv[i], "-mglvMinFill")) // Minimal size of fill chunk (default: /)
-		{
-			param.mglvConfig.minFill = GetValue(argv[++i]);
-		}
-		else
-		{
-			printf("Error: Unknown option %s!\n", argv[i]);
-			return 1;
-		}
-	}
+				PaletteMod mod;
+				mod.id = (i32)param.palMod.size();
+				a.ReadAll(mod.scale, mod.contrast);
+				param.palMod.push_back(mod);
+			}) },
+		{ "-dither",  "?",      "Dithering method (1-bit color, palette color modes, text, GM1 and GM2 modes)", MSX::Choice(param.dither, {
+			{ "none",      DITHER_None,      "No dithering (default)" },
+			{ "floyd",     DITHER_Floyd,     "Floyd & Steinberg error diffusion algorithm" },
+			{ "bayer4",    DITHER_Bayer4,    "Bayer ordered dispersed dot dithering (order 2 - 4x4 - dithering matrix)" },
+			{ "bayer8",    DITHER_Bayer8,    "Bayer ordered dispersed dot dithering (order 3 - 8x8 - dithering matrix)" },
+			{ "bayer16",   DITHER_Bayer16,   "Bayer ordered dispersed dot dithering (order 4 - 16x16 dithering matrix)" },
+			{ "cluster6",  DITHER_Cluster6,  "Ordered clustered dot dithering (order 3 - 6x6 matrix)" },
+			{ "cluster8",  DITHER_Cluster8,  "Ordered clustered dot dithering (order 4 - 8x8 matrix)" },
+			{ "cluster16", DITHER_Cluster16, "Ordered clustered dot dithering (order 8 - 16x16 matrix)" } }) },
+		{ "-colordist", "?",    "Distance used to search the nearest palette color", MSX::Choice(param.colorDist, {
+			{ "rgb",       COLORDIST_RGB,      "Sum of the R, G and B differences (default)" },
+			{ "weighted",  COLORDIST_Weighted, "Distance weighted for human perception (\"redmean\")" },
+			{ "lab",       COLORDIST_Lab,      "Distance in CIE L*a*b* color space (slower)" } }) },
 
+		//.....................................................................
+		MSX::CLIGroup("Transformations:"),
+		{ "-vflip",    "",    "Vertical flip",   MSX::Flag(param.flipV) },
+		{ "-hflip",    "",    "Horizontal flip", MSX::Flag(param.flipH) },
+		{ "-rot",      "x",   "Rotate image by X degrees", MSX::Bind(param.rotAngle) },
+		{ "-resize",   "x y", "Resize the image to the given width & height (before starting export)", MSX::Bind(param.scaleX, param.scaleY) },
+		{ "-filter",   "?",   "Resize image filter", MSX::Choice(param.scaleFilter, {
+			{ "box",      FILTER_Box,      "Box, pulse, Fourier window, 1st order (constant) B-Spline" },
+			{ "bilinear", FILTER_Bilinear, "Bilinear filter" },
+			{ "bspline",  FILTER_BSpline,  "4th order(cubic) B - Spline" },
+			{ "bicubic",  FILTER_Bicubic,  "Mitchell and Netravali's two-param cubic filter" },
+			{ "catmull",  FILTER_Catmull,  "Catmull - Rom spline, Overhauser spline (default)" },
+			{ "lanczos",  FILTER_Lanczos,  "Lanczos - windowed sinc filter" } }) },
+		{ "-compress", "?",   "Compress mode", MSX::ChoiceCall(compValues, [&param, &bAutoCompress, &bBestCompress](const MSX::CLIValue& v, MSX::CLIArgs&)
+			{
+				if (v.Value == COMPRESS_AUTO)
+					bAutoCompress = true;
+				else if (v.Value == COMPRESS_BEST)
+					bBestCompress = true;
+				else
+					param.comp = (MSX::Compressor)v.Value;
+			}) },
+		{ "-skip",     "",    "Skip empty sprites (default: false)", MSX::Flag(param.bSkipEmpty) },
+
+		//.....................................................................
+		MSX::CLIGroup("Exporter options:"),
+		{ "-data",    "?",       "Text format for numbers", MSX::Choice(param.format, {
+			{ "dec",     MSX::DATAFORMAT_Decimal,    "Decimal data (210)" },
+			{ "hexa",    MSX::DATAFORMAT_Hexa,       "Default hexadecimal data of the output language (0xD2, $D2 or &HD2; default)" },
+			{ "hexa0x",  MSX::DATAFORMAT_HexaC,      "Hexadecimal data (0xD2; C and assembler)" },
+			{ "hexaH",   MSX::DATAFORMAT_HexaASM,    "Hexadecimal data (0D2h; assembler only, except sdasz80)" },
+			{ "hexa$",   MSX::DATAFORMAT_HexaPascal, "Hexadecimal data ($D2; assembler only, except sdasz80)" },
+			{ "hexa&H",  MSX::DATAFORMAT_HexaBasic,  "Hexadecimal data (&HD2; BASIC only)" },
+			{ "hexa&",   MSX::DATAFORMAT_HexaAnd,    "Hexadecimal data (&D2; BASIC only)" },
+			{ "hexa#",   MSX::DATAFORMAT_HexaSharp,  "Hexadecimal data (#D2; assembler only, except sdasz80)" },
+			{ "hexaraw", MSX::DATAFORMAT_HexaRaw,    "Hexadecimal data without prefix (D2; BASIC only, to be read as string)" },
+			{ "bin",     MSX::DATAFORMAT_Binary,     "Default binary data of the output language (0b11010010, 11010010b or &B11010010)" },
+			{ "bin0b",   MSX::DATAFORMAT_BinaryC,    "Binary data (0b11010010; C and assembler)" },
+			{ "binB",    MSX::DATAFORMAT_BinaryASM,  "Binary data (11010010b; assembler only, except sdasz80)" } }) },
+		{ "-asm",     "?",       "Assembler number format", MSX::Choice(param.syntax, {
+			{ "sdasz80", MSX::ASMSYNTAX_sdasz80, "SDCC format (default)" },
+			{ "tniasm",  MSX::ASMSYNTAX_tniASM,  "tniASM format" },
+			{ "asmsx",   MSX::ASMSYNTAX_asMSX,   "asMSX format" },
+			{ "sjasm",   MSX::ASMSYNTAX_Sjasm,   "Sjasm format" } }) },
+		{ "-idx",     "",        "Add images index table (default: false)", MSX::Flag(param.bAddIndex) },
+		{ "-notitle", "",        "Don't print the ASCII-art title in top of exported text file", MSX::Flag(param.bTitle, false) },
+		{ "-nodate",  "",        "Don't print the generation date", MSX::Flag(param.bDate, false) },
+		{ "-copy",    "[file]",  "Add copyright information from text file\nIf file name is empty, search for <inputFile>.txt", MSX::Flag(param.bAddCopy) + MSX::Call([&param, &bCopyDefault](MSX::CLIArgs& a)
+			{
+				if (a.HasValue())
+					param.copyFile = a.Str();
+				else
+					bCopyDefault = true;
+			}) },
+		{ "-head",    "",        "Add a header table contening input parameters (default: false)", MSX::Flag(param.bAddHeader) },
+		{ "-bload|--bload", "",  "Add header for BLOAD image (default: false)", MSX::Flag(param.bBLOAD) },
+		{ "-font",    "x y f l", "Add font header (default: false)\nx/y: Font width/heigt in pixels\nf/l: ASCII code of the first/last character to export\nCan be a character (like: &) or an integer", MSX::Bind(param.fontX, param.fontY, param.fontFirst, param.fontLast) + MSX::Flag(param.bAddFont) },
+		{ "-at",      "x",       "Data starting address", MSX::Bind(param.startAddr) + MSX::Flag(param.bStartAddr) },
+		{ "-def",     "",        "Add defines for each table", MSX::Flag(param.bDefine) },
+	});
+	cli.Add(MSX::GetExporterOptions(param.layout));
+	cli.Add(MSX::GetPackersOptions());
+	cli.Add({
+		//.....................................................................
+		MSX::CLIGroup("GM1 & GM2 specific options:"),
+		{ "-offset",                     "x", "Offset of layout index for GM1 et GM2 mode (default: 0)", MSX::Bind(param.offset) },
+		{ "--tilesComp|--gm2compnames",  "",  "Compress also names/layout table (default: false)",       MSX::Flag(param.bTilesCompressNames) },
+		{ "--tilesUnique|--gm2unique",   "",  "Export all tiles as unique (default: false)",             MSX::Flag(param.bTilesUnique) + MSX::Flag(param.bTilesName, false) },
+		{ "--noTilesName",               "",  "Exclude name table (default: false)",                     MSX::Flag(param.bTilesName, false) },
+		{ "--noTilesPattern",            "",  "Exclude pattern table (default: false)",                  MSX::Flag(param.bTilesPattern, false) },
+		{ "--noTilesColor",              "",  "Exclude color table (default: false)",                    MSX::Flag(param.bTilesColor, false) },
+		{ "--nearest",                   "",  "Use the 2 nearest colors when a tile (GM1) or a line of 8 pixels (GM2)\nhas more than 2 colors (default: the other colors use the first color)", MSX::Flag(param.bTilesNearest) },
+		{ "--tiles3Banks",               "",  "GM2: one patterns/colors bank per third of the screen (up to 768 patterns)\nThe bank is selected by the tile row (0-7: bank 0, 8-15: bank 1, 16-23: bank 2)", MSX::Flag(param.bTiles3Banks) },
+
+		//.....................................................................
+		MSX::CLIGroup("GM2i specific options:"),
+		{ "-flickerPenalty", "n", "Luminance flicker penalty (0-100; 0=off, 100=identical colors)", MSX::BindRange(param.gm2iFlickerPenalty, 0, 100) },
+
+		//.....................................................................
+		MSX::CLIGroup("MGLV options:"),
+		{ "-mglvHead",    "x", "File header", MSX::Choice(param.mglvConfig.headerMode, {
+			{ "full",  MGLV_HEADER_FULL,  "Full data header (default)" },
+			{ "short", MGLV_HEADER_SHORT, "Short data header without image information" },
+			{ "none",  MGLV_HEADER_NONE,  "No header" } }) },
+		{ "-mglvSeg",     "x", "Segment size (default: 8)",                                          MSX::Bind(param.mglvConfig.segmentSize) },
+		{ "-mglvFreq",    "x", "Movie frequency (default: 50)",                                      MSX::Bind(param.mglvConfig.freq) },
+		{ "-mglvTime",    "x", "Duration of image in screen frames (default: 5, for 12 fps at 60 Hz)", MSX::Bind(param.mglvConfig.frameSkip) },
+		{ "-mglvLoop",    "",  "Loop the movie when the end is reached",                             MSX::Flag(param.mglvConfig.isLooping) },
+		{ "-mglvMinSkip", "x", "Minimal size of skip chunk (default: 8)",                            MSX::Bind(param.mglvConfig.minSkip) },
+		{ "-mglvMinFill", "x", "Minimal size of fill chunk (default: 8)",                           MSX::Bind(param.mglvConfig.minFill) },
+		MSX::CLIIntegerHelp(),
+	});
+
+	if (!cli.Parse(argc, argv))
+		return cli.GetExitCode();
 
 	//-------------------------------------------------------------------------
 	// Validate parameters
 
+	if (bCopyDefault)
+		param.copyFile = MSX::RemoveExt(param.inFile) + ".txt";
+
 	//.........................................................................
 	// Errors
-	if (param.inFile == "")
-	{
-		printf("Error: Input file required!\n");
-		return 1;
-	}
 	if (param.outFile == "")
 	{
-		switch (outFormat)
+		if (outFormat == MSX::EXPORT_None)
 		{
-		case MSX::FILEFORMAT_C:
-			param.outFile = RemoveExt(param.inFile) + ".h";
-			break;
-		case MSX::FILEFORMAT_Asm:
-			param.outFile = RemoveExt(param.inFile) + ".asm";
-			break;
-		case MSX::FILEFORMAT_BASIC:
-			param.outFile = RemoveExt(param.inFile) + ".bas";
-			break;
-		case MSX::FILEFORMAT_Bin:
-			param.outFile = RemoveExt(param.inFile) + ".bin";
-			break;
-		case MSX::FILEFORMAT_Auto:
-		default:
 			printf("Error: Output file is required if format is set to 'auto'!\n");
-			return 1;
+			return cli.Exit(false);
 		}
-	}
-	if ((param.bpc != 1) && (param.bpc != 2) && (param.bpc != 4) && (param.bpc != 8) && (param.bpc != 16))
-	{
-		printf("Error: Invalid bits-per-color value (%i). Only 1, 2, 4, 8 or 16-bits colors are supported!\n", param.bpc);
-		return 1;
+		param.outFile = MSX::RemoveExt(param.inFile) + "." + MSX::GetExportExtension(outFormat);
 	}
 	if (param.bBLOAD && (param.mode != MODE_Bitmap))
 	{
 		printf("Error: BLOAD header is supported only for bitmap mode.\n");
-		return 1;
+		return cli.Exit(false);
 	}
-	if ((param.bAddCopy) && (!FileExists(param.copyFile)))
+	if ((param.bAddCopy) && (!MSX::File::Exists(param.copyFile)))
 	{
 		printf("Error: Copyright file not found (%s)!\n", param.copyFile.c_str());
-		return 1;
+		return cli.Exit(false);
 	}
 	if (param.bUseTrans && param.bUseOpacity)
 	{
 		printf("Error: Transparency and Opacity can't be use together!\n");
-		return 1;
+		return cli.Exit(false);
 	}
 
 	//.........................................................................
@@ -1061,43 +430,31 @@ int main(int argc, const char* argv[])
 	{
 		printf("Warning: sizeX or sizeY is 0. The whole image will be exported.\n");
 	}
-	if (!param.bUseTrans && (param.comp & MSX::COMPRESS_Crop_Mask))
-	{
-		printf("Warning: Crop compressor can't be use without transparency color. Crop compressor removed.\n");
-		param.comp = MSX::COMPRESS_None;
-	}
-	if (!param.bUseTrans && (param.comp == MSX::COMPRESS_RLE0))
-	{
-		printf("Warning: RLE0 compressor can't be use without transparency color. RLE0 compressor removed.\n");
-		param.comp = MSX::COMPRESS_None;
-	}
-	if (((param.bpc == 1) || (param.bpc == 2)) && (param.comp & MSX::COMPRESS_RLE_Mask))
-	{
-		printf("Warning: RLE compressor can be use only with 4 and 8-bits color format. RLE compressor removed.\n");
-		param.comp = MSX::COMPRESS_None;
-	}
 	if ((param.bpc == 8) && (param.comp == MSX::COMPRESS_RLE4))
 	{
 		printf("Warning: RLE4 compressor have no advantage with 8-bits color format. RLE8 compressor will be use instead.\n");
 		param.comp = MSX::COMPRESS_RLE8;
 	}
+	{
+		std::string why = GetCompressorIncompatibility(param.comp, param);
+		if (!why.empty())
+		{
+			printf("Warning: %s compressor can't be used (%s). Compressor removed.\n", GetCompressorName(param.comp, true), why.c_str());
+			param.comp = MSX::COMPRESS_None;
+		}
+	}
 	if (!param.bUseTrans && param.bSkipEmpty)
 	{
 		printf("Warning: -skip as no effect without transparency color.\n");
 	}
-	if ((param.dither != DITHER_None) && (param.bpc != 1))
+	if ((param.dither != DITHER_None) && (param.bpc != 1) && (param.mode != MODE_Text) && (param.mode != MODE_GM1) && (param.mode != MODE_GM2) && !((param.mode == MODE_Bitmap) && IsPaletteColorMode(param.colorMode)))
 	{
-		printf("Warning: Dithering only work with 1-bit color format (current is %i-bits). Dithering value will be ignored.\n", param.bpc);
-	}
-	if (IsYJKColorMode(param.colorMode) && (param.comp & MSX::COMPRESS_RLE_Mask))
-	{
-		printf("Warning: RLE compressor can't be use with YJK/YUV color modes. RLE compressor removed.\n");
-		param.comp = MSX::COMPRESS_None;
+		printf("Warning: Dithering only work with 1-bit color format, palette color modes, text, GM1 and GM2 modes (current is %s). Dithering value will be ignored.\n", GetColorModeName(param.colorMode));
 	}
 	if (IsYJKColorMode(param.colorMode) && ((param.sizeX % 4) != 0))
 	{
 		printf("Error: Block width must be a multiple of 4 with YJK/YUV color modes (current is %i).\n", param.sizeX);
-		return 1;
+		return cli.Exit(false);
 	}
 	if (IsV9990ColorMode(param.colorMode) && IsPaletteColorMode(param.colorMode) && !param.pal24)
 	{
@@ -1112,15 +469,20 @@ int main(int argc, const char* argv[])
 		i32 paletteSize = GetColorModePaletteSize(param.colorMode);
 		if ((param.palType == PALETTE_MSX1) || (param.palType == PALETTE_MSX2))
 			paletteSize = 16; // Default palettes only have 16 colors
-		if (param.palOffset >= paletteSize)
+		if ((param.palOffset < 0) || (param.palOffset >= paletteSize))
 		{
 			printf("Error: Palette offset must be between 0 and %i for %s color mode.\n", paletteSize - 1, GetColorModeName(param.colorMode));
-			return 1;
+			return cli.Exit(false);
 		}
 		if (param.palInCount > paletteSize)
 		{
 			printf("Error: Input palette can't have more than %i colors for %s color mode.\n", paletteSize, GetColorModeName(param.colorMode));
-			return 1;
+			return cli.Exit(false);
+		}
+		if ((param.palType == PALETTE_Partial) && (param.palOffset + param.palInCount > paletteSize))
+		{
+			printf("Error: Palette offset (%i) and partial palette colors (%i) exceed the %i colors of %s color mode.\n", param.palOffset, param.palInCount, paletteSize, GetColorModeName(param.colorMode));
+			return cli.Exit(false);
 		}
 
 		if (param.palOutCount < 0)
@@ -1128,7 +490,7 @@ int main(int argc, const char* argv[])
 		if (param.palOutCount < 1)
 		{
 			printf("Error: Palette count must be at least 1 with palette color modes.\n");
-			return 1;
+			return cli.Exit(false);
 		}
 		if (param.palOutCount > paletteSize - param.palOffset)
 		{
@@ -1182,30 +544,20 @@ int main(int argc, const char* argv[])
 	if (bBestCompress)
 	{
 		printf("Start benchmark to find the best compressor\n");
-		static const MSX::Compressor compTable[] =
-		{
-			MSX::COMPRESS_None,
-			MSX::COMPRESS_Crop16,
-			MSX::COMPRESS_CropLine16,
-			MSX::COMPRESS_Crop32,
-			MSX::COMPRESS_CropLine32,
-			MSX::COMPRESS_Crop256,
-			MSX::COMPRESS_CropLine256,
-			MSX::COMPRESS_RLE0,
-			MSX::COMPRESS_RLE4,
-			MSX::COMPRESS_RLE8
-		};
-
 		u32 bestSize = 0;
 		MSX::Compressor bestComp = MSX::COMPRESS_None;
 
-		for (u32 i = 0; i < numberof(compTable); i++)
+		std::vector<MSX::Compressor> compTable = { MSX::COMPRESS_None }; // No compression, then all MSXi compressors
+		for (const MSXiCompressorInfo& c : g_MSXiCompressors)
+			compTable.push_back(c.Id);
+		for (MSX::Compressor comp : compTable)
 		{
-			param.comp = compTable[i];
+			param.comp = comp;
 			printf("- Check %s... ", GetCompressorName(param.comp, true));
-			if (IsCompressorCompatible(param.comp, param))
+			std::string why = GetCompressorIncompatibility(param.comp, param);
+			if (why.empty())
 			{
-				ExporterInterface* exp = new ExporterDummy(param.format, &param);
+				ExporterImg* exp = new ExporterImg(MSX::EXPORT_None, &param);
 				bool bSucceed = ParseImage(&param, exp);
 				if (bSucceed)
 				{
@@ -1224,12 +576,43 @@ int main(int argc, const char* argv[])
 			}
 			else
 			{
-				printf("Incompatible!\n");
+				printf("Incompatible (%s)\n", why.c_str());
 			}
 		}
 
 		printf("- Best compressor selected: %s\n", GetCompressorName(bestComp));
 		param.comp = bestComp;
+	}
+
+	//-------------------------------------------------------------------------
+	// Check the compressor against the export mode
+	// - Sprite, GM1, GM2, GM2i and text modes: generic compressors (RLEp, Pletter, Bitbuster, Bitbuster2, ZX0, LZ48)
+	// - Bitmap mode: crop and RLE compressors (MSXi format)
+	// - Other modes: no compressor
+	if (param.comp != MSX::COMPRESS_None)
+	{
+		bool bGeneric = MSX::IsGenericCompressor(param.comp);
+		bool bValid;
+		switch (param.mode)
+		{
+		case MODE_Sprite: case MODE_GM1: case MODE_GM2: case MODE_GM2i: case MODE_Text: bValid = bGeneric; break;
+		case MODE_Bitmap: bValid = !bGeneric; break;
+		default: bValid = false; break;
+		}
+		if (!bValid)
+		{
+			printf("Warning: %s compressor can't be used in %s mode. Compressor removed.\n", GetCompressorName(param.comp, true), GetModeName(param.mode));
+			param.comp = MSX::COMPRESS_None;
+		}
+		else if (bGeneric)
+		{
+			std::string err = MSX::GetPacker(param.comp)->CheckOptions();
+			if (!err.empty())
+			{
+				printf("Error: %s!\n", err.c_str());
+				return cli.Exit(false);
+			}
+		}
 	}
 
 	//-------------------------------------------------------------------------
@@ -1240,23 +623,12 @@ int main(int argc, const char* argv[])
 
 	if((param.inFile != "") && (param.outFile != ""))
 	{
-		ExporterInterface* exp = NULL;
-		if((outFormat == MSX::FILEFORMAT_C) || ((outFormat == MSX::FILEFORMAT_Auto) && (HaveExt(param.outFile, ".h") || HaveExt(param.outFile, ".inc"))))
-		{
-			exp = new ExporterC(param.format, &param);
-		}
-		else if((outFormat == MSX::FILEFORMAT_Asm) || ((outFormat == MSX::FILEFORMAT_Auto) && (HaveExt(param.outFile, ".s") || HaveExt(param.outFile, ".asm"))))
-		{
-			exp = new ExporterASM(param.format, &param);
-		}
-		else if ((outFormat == MSX::FILEFORMAT_BASIC) || ((outFormat == MSX::FILEFORMAT_Auto) && (HaveExt(param.outFile, ".bas") || HaveExt(param.outFile, ".lst"))))
-		{
-			exp = new ExporterBASIC(param.format, &param);
-		}
-		else if((outFormat == MSX::FILEFORMAT_Bin) || ((outFormat == MSX::FILEFORMAT_Auto) && (HaveExt(param.outFile, ".bin") || HaveExt(param.outFile, ".raw"))))
-		{
-			exp = new ExporterBin(param.format, &param);
-		}
+		// Output target: from -format option or from the output file extension
+		MSX::ExportTarget target = (outFormat != MSX::EXPORT_None) ? outFormat : MSX::GetExportTarget(param.outFile, MSX::EXPORT_None);
+
+		ExporterImg* exp = NULL;
+		if (target != MSX::EXPORT_None)
+			exp = new ExporterImg(target, &param);
 
 		if (exp)
 		{
@@ -1286,8 +658,5 @@ int main(int argc, const char* argv[])
 	else
 		printf("Error: Fatal error!\n");
 
-	if (param.bReturn0)
-		return bSucceed ? 0 : 1;
-
-	return bSucceed ? param.startAddr + size : 0;
+	return cli.Exit(bSucceed, size);
 }

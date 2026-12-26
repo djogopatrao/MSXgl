@@ -209,7 +209,7 @@ MGLVChunk MGLVGetNextChunk(ExportParameters* param, const std::vector<u8>& curDa
 
 //-----------------------------------------------------------------------------
 // Convert multiple images into MGLV video data
-bool ExportMGLV(ExportParameters* param, ExporterInterface* exp)
+bool ExportMGLV(ExportParameters* param, ExporterImg* exp)
 {
 	// Individual image exporter parameters
 	ExportParameters imgParam = *param;
@@ -239,12 +239,12 @@ bool ExportMGLV(ExportParameters* param, ExporterInterface* exp)
 	case MGLV_HEADER_NONE:
 		break;
 	case MGLV_HEADER_SHORT:
-		exp->WriteBytesList(std::vector<u8>({ 'M', 'G', 'V' }), "Signature");
+		exp->WriteBytesList(std::vector<u8>(MGLV_SIGN, MGLV_SIGN + sizeof(MGLV_SIGN)), "Signature");
 		exp->Write1ByteLine(head.Flag, "Flag");
 		segRemain -= 4;
 		break;
 	case MGLV_HEADER_FULL:
-		exp->WriteBytesList(std::vector<u8>({ 'M', 'G', 'V' }), "Signature");
+		exp->WriteBytesList(std::vector<u8>(MGLV_SIGN, MGLV_SIGN + sizeof(MGLV_SIGN)), "Signature");
 		exp->Write1ByteLine(head.Flag | MGLV_IMAGE_HEADER, "Flag");
 		exp->Write1ByteLine(head.Image, "Image");
 		exp->Write1ByteLine(head.Replay, "Replay");
@@ -277,7 +277,7 @@ bool ExportMGLV(ExportParameters* param, ExporterInterface* exp)
 
 			// Get data from source image
 			imgParam.inFile = filename;
-			ExporterBinNoSave curImg(param->format, &imgParam); // convert image to binary
+			ExporterImg curImg(MSX::EXPORT_None, &imgParam); // convert image to binary (nothing is written)
 			ExportBitmap(&imgParam, &curImg);
 			std::vector<u8> curData = curImg.GetData();
 

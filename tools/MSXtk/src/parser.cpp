@@ -23,6 +23,7 @@
 #include <iostream>
 #include <cmath>
 #include <memory>
+#include <cfloat>
 
 // MSXi
 #include "parser.h"
@@ -48,18 +49,16 @@ u32* GetPalette(ExportParameters* param)
 
 //-----------------------------------------------------------------------------
 // Get nearest color index
-u8 GetNearestColorIndex(u32 color, u32* pal, i32 count, i32 offset)
+u8 GetNearestColorIndex(u32 color, const u32* pal, i32 count, i32 offset, ColorDistMode dist)
 {
 	u8 bestIndex = 0;
-	i32 bestWeight = 256 * 4;
+	f32 bestWeight = FLT_MAX;
 
 	RGB24 c = RGB24(color);
 
 	for (i32 i = offset; i < count + offset; i++)
 	{
-		RGB24 p = RGB24(pal[i]);
-
-		i32 weight = abs(p.R - c.R) + abs(p.G - c.G) + abs(p.B - c.B);
+		f32 weight = GetColorDistance(RGB24(pal[i]), c, dist);
 		if (weight < bestWeight)
 		{
 			bestWeight = weight;
@@ -68,6 +67,122 @@ u8 GetNearestColorIndex(u32 color, u32* pal, i32 count, i32 offset)
 	}
 
 	return bestIndex;
+}
+
+//-----------------------------------------------------------------------------
+// Ordered dithering matrix: size and type (Bayer: dispersed dots; cluster: clustered dots)
+struct DitherMatrixInfo
+{
+	DitheringMethod Method;
+	i32             Size;
+	bool            bCluster;
+};
+const DitherMatrixInfo g_DitherMatrices[] =
+{
+	{ DITHER_Bayer4,    4,  false },
+	{ DITHER_Bayer8,    8,  false },
+	{ DITHER_Bayer16,   16, false },
+	{ DITHER_Cluster6,  6,  true },
+	{ DITHER_Cluster8,  8,  true },
+	{ DITHER_Cluster16, 16, true },
+};
+
+//-----------------------------------------------------------------------------
+// Build an ordered dithering threshold matrix (values in [0:1[)
+std::vector<f32> GetDitherMatrix(const DitherMatrixInfo& info)
+{
+	i32 n = info.Size;
+	std::vector<i32> rank(n * n);
+	if (info.bCluster) // Rank the cells by distance from the center (dots grow from the center)
+	{
+		std::vector<i32> order(n * n);
+		for (i32 i = 0; i < n * n; i++)
+			order[i] = i;
+		auto Dist = [n](i32 i) { f32 dx = (i % n) - (n - 1) / 2.f, dy = (i / n) - (n - 1) / 2.f; return dx * dx + dy * dy + atan2f(dy, dx) * 0.001f; };
+		std::stable_sort(order.begin(), order.end(), [&](i32 a, i32 b) { return Dist(a) < Dist(b); });
+		for (i32 i = 0; i < n * n; i++)
+			rank[order[i]] = i;
+	}
+	else // Bayer matrix: M(2n) = [4M, 4M+2; 4M+3, 4M+1]
+	{
+		rank[0] = 0;
+		for (i32 s = 1; s < n; s *= 2)
+			for (i32 y = s - 1; y >= 0; y--)
+				for (i32 x = s - 1; x >= 0; x--)
+				{
+					i32 v = 4 * rank[y * n + x];
+					rank[y * n + x] = v;
+					rank[y * n + x + s] = v + 2;
+					rank[(y + s) * n + x] = v + 3;
+					rank[(y + s) * n + x + s] = v + 1;
+				}
+	}
+	std::vector<f32> m(n * n);
+	for (i32 i = 0; i < n * n; i++)
+		m[i] = (rank[i] + 0.5f) / (n * n);
+	return m;
+}
+
+//-----------------------------------------------------------------------------
+// Dither an image with the given palette entries [first:first+count[
+// Each pixel is replaced by a palette color. Transparent pixels are kept and get no error.
+bool DitherToPalette(u32* pixels, i32 width, i32 height, const u32* pal, i32 first, i32 count, DitheringMethod method, ColorDistMode dist, bool bUseTrans, u32 transRGB)
+{
+	auto IsTrans = [&](u32 c) { return bUseTrans && ((c & 0xFFFFFF) == transRGB); };
+	auto Clamp = [](f32 v) { return (v < 0.f) ? 0.f : (v > 255.f) ? 255.f : v; };
+	auto Nearest = [&](f32 r, f32 g, f32 b) { return GetNearestColorIndex(((u32)Clamp(r) << 16) | ((u32)Clamp(g) << 8) | (u32)Clamp(b), pal, count, first, dist); };
+
+	if (method == DITHER_Floyd) // Error diffusion: 7/16 right, 3/16 bottom-left, 5/16 bottom, 1/16 bottom-right
+	{
+		std::vector<f32> err((size_t)(width + 2) * 2 * 3, 0.f); // 2 lines of errors (with 1 pixel margin on each side)
+		for (i32 y = 0; y < height; y++)
+		{
+			f32* cur = &err[(size_t)((y & 1) * (width + 2)) * 3];
+			f32* next = &err[(size_t)(((y + 1) & 1) * (width + 2)) * 3];
+			std::fill(next, next + (width + 2) * 3, 0.f);
+			for (i32 x = 0; x < width; x++)
+			{
+				u32& p = pixels[y * width + x];
+				if (IsTrans(p))
+					continue;
+				RGB24 c(p);
+				f32* e = &cur[(x + 1) * 3];
+				f32 v[3] = { c.R + e[0], c.G + e[1], c.B + e[2] };
+				u32 out = pal[Nearest(v[0], v[1], v[2])] & 0xFFFFFF;
+				RGB24 o(out);
+				f32 d[3] = { Clamp(v[0]) - o.R, Clamp(v[1]) - o.G, Clamp(v[2]) - o.B };
+				for (i32 k = 0; k < 3; k++)
+				{
+					cur[(x + 2) * 3 + k] += d[k] * 7.f / 16.f;
+					next[(x + 0) * 3 + k] += d[k] * 3.f / 16.f;
+					next[(x + 1) * 3 + k] += d[k] * 5.f / 16.f;
+					next[(x + 2) * 3 + k] += d[k] * 1.f / 16.f;
+				}
+				p = (p & 0xFF000000) | out;
+			}
+		}
+		return true;
+	}
+
+	for (const DitherMatrixInfo& info : g_DitherMatrices) // Ordered dithering: threshold added to each component before the nearest color search
+	{
+		if (info.Method != method)
+			continue;
+		std::vector<f32> m = GetDitherMatrix(info);
+		f32 spread = 255.f / cbrtf((f32)count); // Average gap between palette colors
+		for (i32 y = 0; y < height; y++)
+			for (i32 x = 0; x < width; x++)
+			{
+				u32& p = pixels[y * width + x];
+				if (IsTrans(p))
+					continue;
+				RGB24 c(p);
+				f32 t = (m[(y % info.Size) * info.Size + (x % info.Size)] - 0.5f) * spread;
+				p = (p & 0xFF000000) | (pal[Nearest(c.R + t, c.G + t, c.B + t)] & 0xFFFFFF);
+			}
+		return true;
+	}
+	return false;
 }
 
 //-----------------------------------------------------------------------------
@@ -117,7 +232,7 @@ u16 GetGBR16(u32 color, bool bUseTrans, u32 transRGB)
 
 //-----------------------------------------------------------------------------
 // Export a table
-void ExportTable(ExportParameters* param, ExporterInterface* exp, const std::vector<u8>& data, u32 modX)
+void ExportTable(ExportParameters* param, ExporterImg* exp, const std::vector<u8>& data, u32 modX)
 {
 	u32 i = 0;
 	for (; i < data.size(); )
@@ -134,70 +249,37 @@ void ExportTable(ExportParameters* param, ExporterInterface* exp, const std::vec
 		exp->WriteLineEnd();
 }
 
-namespace Pletter { void Export(const std::vector<u8>& in, std::vector<u8>& out); }
-
 //-----------------------------------------------------------------------------
-// Export Pletter data
-void ExportPletter(ExportParameters* param, ExporterInterface* exp, const std::vector<u8>& data)
+// Export data packed with a generic compressor (see MSXtk_compress.h)
+// The compressor options are the ones set from the command line (see MSX::ParsePackerOption).
+bool ExportCompressed(ExportParameters* param, ExporterImg* exp, const std::vector<u8>& data)
 {
-	std::vector<u8> out;
+	if (data.empty())
+		return true;
 
-	Pletter::Export(data, out);
+	MSX::Packer* packer = MSX::GetPacker(param->comp);
+	std::vector<u8> packed;
+	if (!packer->PackChecked(data, packed))
+	{
+		printf("Error: %s compression failed!\n", packer->GetDesc());
+		return false;
+	}
 
-	ExportTable(param, exp, out, 16);
+	exp->WriteCommentLine(MSX::Format("%s: %i -> %i bytes (unpack with %s)", GetCompressorName(param->comp, true), (i32)data.size(), (i32)packed.size(), packer->GetUnpacker()));
+	ExportTable(param, exp, packed, 16);
+	return true;
 }
 
 //-----------------------------------------------------------------------------
-// Export RLEp data
-void ExportRLEp(ExportParameters* param, ExporterInterface* exp, const std::vector<u8>& data)
+// Check that a rectangle is inside the image (display an error if not)
+bool CheckImageRect(const c8* name, i64 x, i64 y, i64 width, i64 height, i32 imageX, i32 imageY)
 {
-	u32 chunk = 0;
-	for (u32 i = 0; i < data.size(); i++)
+	if ((x < 0) || (y < 0) || (width < 0) || (height < 0) || (x + width > imageX) || (y + height > imageY))
 	{
-		u8 key = data[i];
-		u8 len = 1;
-		while ((i + 1 < data.size()) && (data[i + 1] == key))
-		{
-			len++;
-			i++;
-		}
-		if (len > 1)  // Repeating patterns
-		{
-			u8 type = (key == 0) ? 0 : 1;
-			exp->WriteCommentLine(MSX::Format("Chunk[%i]", chunk++));
-			exp->Write1ByteLine((type << 6) | len, MSX::Format("Type=%i, Length=%i", type, len));
-			if (type == 1)
-			{
-				exp->WriteLineBegin();
-				exp->Write8BitsData(key);
-				exp->WriteLineEnd();
-			}
-		}
-		else // Uncompressed data
-		{
-			u8 type = 3;
-			std::vector<u8> block;
-			block.push_back(key);
-			while ((i + 2 < data.size()) && (data[i + 1] != key) && (data[i + 2] != data[i + 1]))
-			{
-				key = data[i + 1];
-				block.push_back(key);
-				len++;
-				i++;
-			}
-			exp->WriteCommentLine(MSX::Format("Chunk[%i]", chunk++));
-			exp->Write1ByteLine((type << 6) | len, MSX::Format("Type=%i, Length=%i", type, len));
-			for (u32 j = 0; j < block.size(); j++)
-			{
-				exp->WriteLineBegin();
-				exp->Write8BitsData(block[j]);
-				exp->WriteLineEnd();
-			}
-		}
-
+		printf("Error: %s (x=%lld y=%lld w=%lld h=%lld) is outside the image bounds (%ix%i).\n", name, (long long)x, (long long)y, (long long)width, (long long)height, imageX, imageY);
+		return false;
 	}
-	exp->WriteCommentLine("Zero terminator");
-	exp->Write1ByteLine(0x00, "");
+	return true;
 }
 
 //-----------------------------------------------------------------------------
@@ -205,10 +287,10 @@ void ExportRLEp(ExportParameters* param, ExporterInterface* exp, const std::vect
 FIBITMAP* GetPreparedImage(std::string filename, ExportParameters* param, bool bCrop)
 {
 	// Open and load the file using the default load option
-	std::unique_ptr<FIBITMAP, decltype(&FreeImage_Unload)> dib(LoadImage(param->inFile.c_str()), FreeImage_Unload);
+	std::unique_ptr<FIBITMAP, decltype(&FreeImage_Unload)> dib(LoadImage(filename.c_str()), FreeImage_Unload);
 	if (!dib)
 	{
-		printf("Error: Fail to load %s!\n", param->inFile.c_str());
+		printf("Error: Fail to load %s!\n", filename.c_str());
 		return NULL;
 	}
 
@@ -260,12 +342,8 @@ FIBITMAP* GetPreparedImage(std::string filename, ExportParameters* param, bool b
 		}
 		i32 imageX = FreeImage_GetWidth(dib.get());
 		i32 imageY = FreeImage_GetHeight(dib.get());
-		if ((param->posX < 0) || (param->posY < 0) || (param->sizeX < 0) || (param->sizeY < 0) ||
-			((i64)param->posX + param->sizeX > imageX) || ((i64)param->posY + param->sizeY > imageY))
-		{
-			printf("Error: Crop rectangle is outside the image bounds.\n");
+		if (!CheckImageRect("Crop rectangle", param->posX, param->posY, param->sizeX, param->sizeY, imageX, imageY))
 			return NULL;
-		}
 		std::unique_ptr<FIBITMAP, decltype(&FreeImage_Unload)> dibCrop(
 			FreeImage_Copy(dib.get(), param->posX, param->posY, param->posX + param->sizeX, param->posY + param->sizeY), FreeImage_Unload);
 		if (!dibCrop)
@@ -282,63 +360,12 @@ FIBITMAP* GetPreparedImage(std::string filename, ExportParameters* param, bool b
 }
 
 //-----------------------------------------------------------------------------
-// Build 256 colors palette
-void Create256ColorsPalette(const char* filename)
-{
-	RGB24 ColorTable[256];
-	FILE* file;
-	// Create table
-	for(int i=0; i<256; i++)
-	{
-		ColorTable[i] = RGB24(GRB8(i));
-	}
-	// Save
-	file = fopen(filename, "wb");
-	fwrite(ColorTable, sizeof(ColorTable), 1, file);
-	fclose(file);
-}
-
-//-----------------------------------------------------------------------------
-// Build 16 colors palette
-void Create16ColorsPalette(const char* filename)
-{
-	RGB24 ColorTable[256];
-	FILE* file;
-	// Create table
-	for(int i=0; i<256; i++)
-	{
-		switch(i)
-		{
-			case 2:  ColorTable[i] = RGB24(36,  218, 36); break;
-			case 3:  ColorTable[i] = RGB24(109, 255, 109); break;
-			case 4:  ColorTable[i] = RGB24(36,  255, 36); break;
-			case 5:  ColorTable[i] = RGB24(72,  109, 255); break;
-			case 6:  ColorTable[i] = RGB24(182, 36,  36); break;
-			case 7:  ColorTable[i] = RGB24(72,  218, 255); break;
-			case 8:  ColorTable[i] = RGB24(255, 36,  36); break;
-			case 9:  ColorTable[i] = RGB24(255, 109, 109); break;
-			case 10: ColorTable[i] = RGB24(218, 218, 36); break;
-			case 11: ColorTable[i] = RGB24(218, 218, 145); break;
-			case 12: ColorTable[i] = RGB24(36,  145, 36); break;
-			case 13: ColorTable[i] = RGB24(218, 72,  182); break;
-			case 14: ColorTable[i] = RGB24(182, 182, 182); break;
-			case 15: ColorTable[i] = RGB24(255, 255, 255); break;
-			default: ColorTable[i] = RGB24(0, 0, 0);
-		}
-	}
-	// Save
-	file = fopen(filename, "wb");
-	fwrite(ColorTable, sizeof(ColorTable), 1, file);
-	fclose(file);
-}
-
-//-----------------------------------------------------------------------------
 // PARSE IMAGE
 //-----------------------------------------------------------------------------
 
 //-----------------------------------------------------------------------------
 // Invoke the selected mode's exporter
-bool ParseImage(ExportParameters* param, ExporterInterface* exp)
+bool ParseImage(ExportParameters* param, ExporterImg* exp)
 {
 	switch (param->mode)
 	{
