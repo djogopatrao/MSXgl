@@ -4,7 +4,7 @@
 
 ## About this fork
 
-This is [djogopatrao/MSXgl](https://github.com/djogopatrao/MSXgl), branch `custom`: [MSXgl 1.6](https://github.com/aoineko-fr/MSXgl) (2026-11-25) plus the changes below, made for MSX-DOS 2 programs on the MSX turbo R with the V9968 cartridge (Geo3D) and MoonSound. Everything else is the original library; the new options default to the original behaviour.
+This is [djogopatrao/MSXgl](https://github.com/djogopatrao/MSXgl), branch `main`: [MSXgl 1.6](https://github.com/aoineko-fr/MSXgl) (up to 2026-12-14) plus the changes below, made for MSX-DOS 2 programs on the MSX turbo R with the V9968 cartridge (Geo3D) and MoonSound. Everything else is the original library; the new options default to the original behaviour.
 
 ### New modules
 
@@ -25,6 +25,11 @@ This is [djogopatrao/MSXgl](https://github.com/djogopatrao/MSXgl), branch `custo
   * the build stops if the resident code passes 3FFFh, a bank passes 16 KB, or an area is beyond `DOSCodeBanks`. A bank with no code is written empty;
   * `dos_bank` provides `get_bank`/`set_bank` for SDCC's `__banked` calls (mapper on port FDh), a bank loader through page 2, a bracket for DOS calls made from a bank, and an interrupt hook that is safe while a bank is mapped;
   * sample `s_dosbank`: nested banked calls, long pointers, 10000 calls with the interrupt calling a bank, and DOS reads from inside a bank.
+
+* **Yamanooto flash and saves** (`device/yamanooto_flash`, `device/yamanooto_save`), for the `ROM_YAMANOOTO` target:
+  * `yamanooto_flash` detects, reads, writes and erases the cartridge's flash memory, with a routine that runs from RAM;
+  * `yamanooto_save` keeps save slots in two 64 KB sectors, with a checksum. A power failure while saving does not lose the previous save;
+  * sample `s_yama_save`. Tested with openMSX and with a PicoVerse 2350 cartridge on a real MSX.
 
 ### Build tool
 
