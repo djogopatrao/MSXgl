@@ -266,6 +266,10 @@
 		else if (b == 1)	Poke(ADDR_BANK_1, s & 0xFF);
 		else if (b == 2)	Poke(ADDR_BANK_2, s & 0xFF);
 		else if (b == 3)	Poke(ADDR_BANK_3, s & 0xFF);
+		// OFFR applies to every following bank write: put it back to 0, so the
+		// banked call trampoline (set_bank) can write the segment directly
+		if ((s >> 2) & 0xC0)
+			YAMANOOTO_SET_OFFR(0);
 	}
 	// Set the current segment of the given bank
 	inline void SET_BANK_SEGMENT_LOW(u8 b, u8 s) { SET_BANK_SEGMENT(b, (g_Bank0Segment[b] & 0xFF00) | s); }

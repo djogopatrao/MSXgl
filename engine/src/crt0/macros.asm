@@ -890,12 +890,8 @@
 	.if ROM_BCALL
 	; Set segment (get value from register A)
 	set_bank::
-	.ifeq ROM_MAPPER-ROM_YAMANOOTO
-		push	af
-		xor		a
-		ld		(YAMA_OFFR), a ; No offset (segment high bits = 0)
-		pop		af
-	.endif
+		; Yamanooto: OFFR (segment high bits) is always back to 0 after a bank
+		; switch (SET_BANK_SEGMENT), so it does not need to be cleared here.
 		ld		(BANKED_ADDR), a ; Address used to switch defaut bank for banked call
 		ld		(_g_BankCallSegment), a
 	.ifdef BANKED_SEG16
