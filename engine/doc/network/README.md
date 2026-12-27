@@ -92,6 +92,12 @@ python3 tools/nettest/test_openmsx.py --bios ESP8266.rom --dos tools/build/DOS \
     Philips_VG_8020:pico Philips_NMS_8245:unapi Philips_NMS_8245:dos1      # the demo in emulated MSX
 ```
 
+With only one MSX, `opponent.py` plays Net Tic-Tac-Toe against it from the PC, over the real network. Alone by default; `--me` plays from the keyboard, `--watch` observes, and `/drop` cuts its connection to test the return:
+
+```sh
+PICOVERSE=<firmware clone> python3 tools/nettest/opponent.py --internet     # without --internet: local network
+```
+
 ## Tested on
 
 Net Tic-Tac-Toe on real machines, against the computer, in the local network and over the internet, with chat:

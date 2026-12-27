@@ -15,6 +15,7 @@ OFF, CONNECTING, WAITING, STARTING, PLAYING, ENDED, ABANDONED, FULL, DENIED, FAI
 LAN, IRC = 0, 1
 _dir = Path(tempfile.mkdtemp(prefix="nettest_"))
 _n = 0
+FLAGS = []                                              # opponent.py: the rules of another game
 
 
 def firmware():
@@ -32,7 +33,7 @@ def build():
     if not so.exists():
         subprocess.run(["gcc", "-std=gnu17", "-O2", "-g", "-shared", "-fPIC", "-fvisibility=hidden", "-Wl,-Bsymbolic", "-fsanitize=bounds",
                         "-fsanitize-undefined-trap-on-error", "-Wall", "-Wno-pointer-sign", "-Wno-unused",
-                        "-Wno-discarded-qualifiers", "-Wno-builtin-declaration-mismatch", "-funsigned-char",
+                        "-Wno-discarded-qualifiers", "-Wno-builtin-declaration-mismatch", "-funsigned-char", *FLAGS,
                         "-iquote", str(HERE), "-iquote", str(SRC), f"-I{firmware()}", str(HERE / "firmware.c"), str(HERE / "host.c"),
                         *(str(SRC / m) for m in MODULES), "-o", str(so)], check=True)
     return so

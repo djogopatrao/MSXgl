@@ -152,7 +152,8 @@ It gives `out/yourgame.rom`, `out/YOURGAME.COM` and `out/yourgame.uf2`, and stop
 
 1. Two emulated MSX: see `tools/nettest`. openMSX alone has no UNAPI or PicoVerse network.
 2. Losses: switch the router off for a minute in the middle of a game.
-3. A real MSX of each kind. Timing and slots differ from the emulator.
+3. One real MSX against the PC: `tools/nettest/opponent.py` does it for Net Tic-Tac-Toe. For another game, change its rules (`HOST_NETTAC` in `host.c`).
+4. A real MSX of each kind. Timing and slots differ from the emulator.
 
 ## Offline modes
 

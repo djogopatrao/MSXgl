@@ -33,13 +33,50 @@ static void Log(const char* fmt, int side, const c8* text)
 	snprintf((char*)s_Log + n, 200, fmt, side, text);
 }
 
-static void Play(const c8* move)
+#ifdef HOST_NETTAC
+
+// The rules of projects/nettac, for opponent.py
+#define GAME_ID		"TTT1"
+#define NEW_BOARD	"........."
+
+static bool Play(u8 side, const c8* move)
+{
+	u8 cell = move[0] - '0';
+	if (cell > 8 || s_Board[cell] != '.')
+		return FALSE;
+	s_Board[cell] = side ? 'O' : 'X';
+	return TRUE;
+}
+
+static void CheckEnd(int side, const c8* move)
+{
+	static const u8 lines[8][3] = { {0,1,2}, {3,4,5}, {6,7,8}, {0,3,6}, {1,4,7}, {2,5,8}, {0,4,8}, {2,4,6} };
+	for (int i = 0; i < 8; ++i)
+	{
+		c8 c = s_Board[lines[i][0]];
+		if (c != '.' && c == s_Board[lines[i][1]] && c == s_Board[lines[i][2]])
+		{
+			NetRoom_End(c == 'X' ? NETROOM_RESULT_SIDE0 : NETROOM_RESULT_SIDE1);
+			return;
+		}
+	}
+	if (!strchr((char*)s_Board, '.'))
+		NetRoom_End(NETROOM_RESULT_DRAW);
+}
+
+#else
+
+#define GAME_ID		"TEST1"
+#define NEW_BOARD	"="
+
+static bool Play(u8 side, const c8* move)
 {
 	size_t n = strlen((char*)s_Board);
 	if (n >= 30)
 		memmove(s_Board, s_Board + 1, n--);
 	s_Board[n] = move[0];
 	s_Board[n + 1] = 0;
+	return TRUE;
 }
 
 static void CheckEnd(int side, const c8* move)
@@ -49,6 +86,8 @@ static void CheckEnd(int side, const c8* move)
 	else if (move[0] == 'D')
 		NetRoom_End(NETROOM_RESULT_DRAW);
 }
+
+#endif
 
 static void OnRoom(u8 event, u8 side, const c8* text)
 {
@@ -62,14 +101,14 @@ static void OnRoom(u8 event, u8 side, const c8* text)
 	}
 	if (event == NETROOM_EVENT_START)
 	{
-		strcpy((char*)s_Board, "=");
+		strcpy((char*)s_Board, NEW_BOARD);
 		NetRoom_SetSnapshot(s_Board);
 	}
 	else if (event == NETROOM_EVENT_SYNC)
 		strcpy((char*)s_Board, (char*)text);
 	else if (event == NETROOM_EVENT_MOVE)
 	{
-		Play(text);
+		Play(side, text);
 		NetRoom_SetSnapshot(s_Board);
 		CheckEnd(side, text);
 	}
@@ -78,7 +117,7 @@ static void OnRoom(u8 event, u8 side, const c8* text)
 EXPORT int ht_start(int seed, int unapi) { g_HostUnapi = unapi; g_Net.Seed = (u16)seed; return Net_Initialize(); }
 EXPORT int ht_join(int link, int role, const char* room, const char* name, const char* server, int observers, int clock, int time, int inc, int first)
 {
-	NetRoom_Config c = { (c8*)"TEST1", (c8*)room, (c8*)name, (c8*)server, link, role, first, observers, clock, inc, time, FALSE, OnRoom };
+	NetRoom_Config c = { (c8*)GAME_ID, (c8*)room, (c8*)name, (c8*)server, link, role, first, observers, clock, inc, time, FALSE, OnRoom };
 	return NetRoom_Join(&c);
 }
 EXPORT void ht_leave() { NetRoom_Leave(); }
@@ -94,9 +133,8 @@ EXPORT void ht_step(unsigned us)
 EXPORT int ht_move(const char* m)
 {
 	c8 copy[2] = { m[0], 0 };
-	if (!NetRoom_IsMyTurn())
+	if (!NetRoom_IsMyTurn() || !Play(NetRoom_GetSide(), copy))
 		return 0;
-	Play(copy);
 	int ok = NetRoom_SendMove(copy, s_Board);
 	CheckEnd(NetRoom_GetSide(), copy);
 	return ok;
