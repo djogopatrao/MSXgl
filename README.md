@@ -31,6 +31,12 @@ This is [djogopatrao/MSXgl](https://github.com/djogopatrao/MSXgl), branch `main`
   * `yamanooto_save` keeps save slots in two 64 KB sectors, with a checksum. A power failure while saving does not lose the previous save;
   * sample `s_yama_save`. Tested with openMSX and with a PicoVerse 2350 cartridge on a real MSX.
 
+* **Network play for turn-based games** (`network/net`, `net_pico`, `net_unapi`, `net_irc`, `net_lan`, `net_room`, `game/turn_clock`, `game/text_log`, `game/text_input`):
+  * one source gives a `.COM`, a 32 KB `.ROM` and a `.UF2`: the game finds a TCP/IP UNAPI or a PicoVerse 2350 cartridge when it starts;
+  * rooms for two players over the internet (IRC, with a server chosen by the player) or in the local network, with chat, shared clock, observers, draw, resignation, rematch, and games that survive lost connections;
+  * demo `projects/nettac` (Net Tic-Tac-Toe); documents in [`engine/doc/network`](engine/doc/network/README.md); tests in `tools/nettest`;
+  * [AGENTS.md](AGENTS.md) and an MCP server (`tools/mcp`) for AI agents.
+
 ### Build tool
 
 * **Parallel compilation** (option `CompileJobs`):

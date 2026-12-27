@@ -35,6 +35,8 @@ dos2
 /projects/default_config.js
 
 /projects/*
+!/projects/nettac
+/projects/nettac/emul
 !/projects/samples
 !/projects/targets
 !/projects/template
@@ -49,6 +51,8 @@ dos2
 !/tools/build
 !/tools/compress
 !/tools/MSXtk
+!/tools/mcp
+!/tools/nettest
 !/tools/script
 !/tools/sdcc
 
@@ -62,3 +66,5 @@ dos2
 /tools/build/DOS/MSX-DOS*
 
 /tools/MSXtk/proj/*.user
+
+__pycache__/
