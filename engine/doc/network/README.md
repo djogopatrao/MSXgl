@@ -12,7 +12,7 @@ The `.UF2` holds the same bytes as the `.ROM`, packed with the cartridge firmwar
 
 * [HOWTO.md](HOWTO.md): how to add it to a game.
 * [PROTOCOL.md](PROTOCOL.md): what goes through the network.
-* [`projects/nettac`](../../../projects/nettac): Net Tic-Tac-Toe, the demo that uses everything.
+* [`projects/nettac`](../../../projects/nettac): Net Tic-Tac-Toe, the demo that uses everything. It is also the sample `s_nettac` in [`projects/samples`](../../../projects/samples), with `emul/rom/s_nettac.rom` and `emul/dsk/DOS1_s_nettac.dsk` ready to run.
 * [AGENTS.md](../../../AGENTS.md) and [`tools/mcp`](../../../tools/mcp): for AI agents.
 
 ## Layers
@@ -90,3 +90,17 @@ python3 tools/nettest/test_rooms.py --seeds 24          # the C modules compiled
 python3 tools/nettest/test_openmsx.py --bios ESP8266.rom --dos tools/build/DOS \
     Philips_VG_8020:pico Philips_NMS_8245:unapi Philips_NMS_8245:dos1      # the demo in emulated MSX
 ```
+
+## Tested on
+
+Net Tic-Tac-Toe on real machines, against the computer, in the local network and over the internet, with chat:
+
+| One side | Other side | Result |
+|---|---|---|
+| `.UF2`, PicoVerse 2350 in a turbo R | `.COM` in an SM-X | works |
+| `.UF2`, PicoVerse 2350 in a turbo R | `.ROM` in an SM-X, loaded with SofaRun | works |
+| `.UF2`, PicoVerse 2350 in a turbo R | `.ROM` in an SM-X, from a Carnivore2 (written with C2MAN) | **the ROM does not start** |
+
+**Open problem, Carnivore2.** The game does not open from the cartridge's menu, neither with the normal start nor with `R` (reset and start). The cause is not known. C2MAN registers a 32 KB ROM to be started by a jump to its INIT address, without a reset, and that cannot work with `ROMDelayBoot = true`: INIT only installs a hook and returns to the BIOS. But `R` resets the MSX and fails too, so there is something else. On such a machine, use the `.COM` or SofaRun.
+
+Not tested on a real MSX: observers, the router switched off during a game, and the return to MSX-DOS. They were tested in openMSX and on a PC (`tools/nettest`).

@@ -34,8 +34,9 @@ This is [djogopatrao/MSXgl](https://github.com/djogopatrao/MSXgl), branch `main`
 * **Network play for turn-based games** (`network/net`, `net_pico`, `net_unapi`, `net_irc`, `net_lan`, `net_room`, `game/turn_clock`, `game/text_log`, `game/text_input`):
   * one source gives a `.COM`, a 32 KB `.ROM` and a `.UF2`: the game finds a TCP/IP UNAPI or a PicoVerse 2350 cartridge when it starts;
   * rooms for two players over the internet (IRC, with a server chosen by the player) or in the local network, with chat, shared clock, observers, draw, resignation, rematch, and games that survive lost connections;
-  * demo `projects/nettac` (Net Tic-Tac-Toe); documents in [`engine/doc/network`](engine/doc/network/README.md); tests in `tools/nettest`;
-  * [AGENTS.md](AGENTS.md) and an MCP server (`tools/mcp`) for AI agents.
+  * demo `projects/nettac` (Net Tic-Tac-Toe), also as the sample `s_nettac`, with a ROM and a disk ready to run; documents in [`engine/doc/network`](engine/doc/network/README.md); tests in `tools/nettest`;
+  * [AGENTS.md](AGENTS.md) and an MCP server (`tools/mcp`) for AI agents;
+  * tested on real MSX (turbo R with a PicoVerse 2350, SM-X with UNAPI). **Known problem**: the ROM does not start from the menu of a Carnivore2: see [Tested on](engine/doc/network/README.md#tested-on).
 
 ### Build tool
 
