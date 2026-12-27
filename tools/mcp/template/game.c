@@ -128,6 +128,9 @@ void Ask(const c8* title, c8* text, u8 size)
 //-----------------------------------------------------------------------------
 void main()
 {
+	#if (IS_ROM_MAPPER(ROM_YAMANOOTO))
+	YAMANOOTO_ENABLE(FALSE);	// First of all: while the registers are on, the program cannot be read in 7FFCh-7FFFh
+	#endif
 	VDP_SetMode(VDP_MODE_SCREEN1);
 	VDP_SetColor(COLOR_BLACK);
 	VDP_EnableVBlank(TRUE);

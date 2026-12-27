@@ -8,10 +8,11 @@ Libraries to write **one** game source that plays over the network in three form
 | `.ROM` (plain 32 KB: flash cartridge, physical cartridge, emulator) | the same MSX, without a disk | UNAPI in another slot |
 | `.UF2` | an MSX without network and a PicoVerse 2350 cartridge | the cartridge itself |
 
-The `.UF2` holds the same bytes as the `.ROM`, packed with the cartridge firmware ([yamanooto-rede](https://github.com/djogopatrao/msx-picoverse-public/tree/yamanooto-rede) 1.2 or newer). The game finds the device when it starts, so nothing in its source depends on the format.
+The `.UF2` holds the same bytes as the `.ROM`, packed with the cartridge firmware ([yamanooto-rede](https://github.com/djogopatrao/msx-picoverse-public/tree/yamanooto-rede) 1.2 or newer; it is not in the official firmware yet, see [FIRMWARE.md](FIRMWARE.md)). The game finds the device when it starts, so nothing in its source depends on the format.
 
 * [HOWTO.md](HOWTO.md): how to add it to a game.
 * [PROTOCOL.md](PROTOCOL.md): what goes through the network.
+* [FIRMWARE.md](FIRMWARE.md): the firmware of the PicoVerse 2350: where to get it, how to make the `.UF2`, and which ROMs it takes.
 * [`projects/nettac`](../../../projects/nettac): Net Tic-Tac-Toe, the demo that uses everything. It is also the sample `s_nettac` in [`projects/samples`](../../../projects/samples), with `emul/rom/s_nettac.rom` and `emul/dsk/DOS1_s_nettac.dsk` ready to run.
 * [AGENTS.md](../../../AGENTS.md) and [`tools/mcp`](../../../tools/mcp): for AI agents.
 

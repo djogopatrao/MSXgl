@@ -3,7 +3,8 @@
 //  COM (MSX-DOS 1 or 2, UNAPI)   :  node ../../engine/script/js/build.js target=DOS1
 //  Everything, UF2 included      :  node build_all.js
 
-const isDOS = process.argv.some(arg => /^target=dos/i.test(arg));
+const target = (process.argv.find(arg => /^target=/i.test(arg)) || "target=ROM_32K").slice(7).toUpperCase();
+const isDOS = target.startsWith("DOS");
 
 ProjName = "nettac";
 ProjModules = [ ProjName ];
@@ -17,6 +18,9 @@ if (isDOS)
 Machine = "1";
 Target = "ROM_32K";
 
+// Only for ROM_KONAMI_SCC (up to 2048) and ROM_YAMANOOTO (up to 8192), in KB
+ROMSize = 128;
+
 // The TCP/IP UNAPI of another slot must start before the game
 ROMDelayBoot = true;
 
@@ -25,7 +29,7 @@ if (isDOS)
 	ForceRamAddr = 0x8800;
 
 // Files of each target do not mix
-OutDir = isDOS ? "./out/dos/" : "./out/rom/";
+OutDir = isDOS ? "./out/dos/" : `./out/${{ ROM_KONAMI_SCC: "konami", ROM_YAMANOOTO: "yama" }[target] || "rom"}/`;
 require("fs").mkdirSync(OutDir, { recursive: true });
 
 AppSignature = true;

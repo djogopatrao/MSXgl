@@ -9,10 +9,13 @@ const SRC = path.join(ROOT, "engine/src");
 const HEADERS = ["network/net_room.h", "network/net.h", "network/net_irc.h", "network/net_lan.h", "network/net_link.h",
 	"game/turn_clock.h", "game/text_log.h", "game/text_input.h", "game/menu.h"];
 const TARGETS = {
-	ROM_32K: { dir: "rom", ext: "rom", base: 0x4000, limit: 0xC000, ram: 0xF380 - 0x200 },
+	ROM_32K: { dir: "rom", ext: "rom", base: 0x4000, limit: 0xC000, ram: 0xF380 - 0x200, max: 32 },
+	ROM_KONAMI_SCC: { dir: "konami", ext: "rom", base: 0x4000, limit: 0xC000, ram: 0xF380 - 0x200, max: 2048, mapped: true },
+	ROM_YAMANOOTO: { dir: "yama", ext: "rom", base: 0x4000, limit: 0xC000, ram: 0xF380 - 0x200, max: 8192, mapped: true },
 	DOS1: { dir: "dos", ext: "com", base: 0x0100, limit: 0x8800, ram: 0xD000 },
 };
-const TOPICS = { overview: "README.md", howto: "HOWTO.md", protocol: "PROTOCOL.md" };
+const FIRMWARE = "Where to get it: engine/doc/network/FIRMWARE.md";
+const TOPICS = { overview: "README.md", howto: "HOWTO.md", protocol: "PROTOCOL.md", firmware: "FIRMWARE.md" };
 
 function projectDir(name) {
 	if (!/^[a-z0-9_]{1,8}$/.test(name || ""))
@@ -65,6 +68,13 @@ function create(project, title, id) {
 		`projects/* is ignored by git: add "!/projects/${project}" to .gitignore to keep it in the repository.`;
 }
 
+const YAMANOOTO_OFF = "main() must start with YAMANOOTO_ENABLE(FALSE): with the registers on, as MSXgl leaves them, the program in 7FFCh-7FFFh cannot be read and the MSX hangs";
+
+function yamanootoOff(dir) {
+	const code = fs.readdirSync(dir).filter(f => /\.c$/.test(f)).map(f => fs.readFileSync(path.join(dir, f), "utf8")).join("\n").replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, "");
+	return /\bmain\s*\([^)]*\)\s*\{\s*(#if[^\n]*\n\s*)?YAMANOOTO_ENABLE\s*\(\s*FALSE\s*\)/.test(code);
+}
+
 // Mistakes that compile, and only show on a real MSX or with two players
 function check(project) {
 	const dir = existing(project);
@@ -81,6 +91,7 @@ function check(project) {
 	need(uses("network/net_pico") || uses("network/net_unapi"), 'LibModules needs "network/net_pico" (UF2), "network/net_unapi" (UNAPI) or both');
 	need(uses("network/net_irc") || /NETROOM_USE_IRC\s+FALSE/.test(fs.readFileSync(path.join(dir, "msxgl_config.h"), "utf8")), 'LibModules needs "network/net_irc", or NETROOM_USE_IRC FALSE');
 	need(/ROMDelayBoot\s*=\s*true/.test(config), "ROMDelayBoot = true: otherwise a UNAPI in a higher slot has not started when the ROM runs");
+	need(!/^\s*Target\s*=\s*"ROM_YAMANOOTO"/m.test(config) || yamanootoOff(dir), YAMANOOTO_OFF);
 	need(/ForceRamAddr\s*=\s*0x[89A-Fa-f]/.test(config), "For MSX-DOS, ForceRamAddr = 0x8800: variables in page 1 disappear when the UNAPI is a ROM");
 	need(has(/Net_Initialize\s*\(/), "Net_Initialize() is never called");
 	need(has(/NetRoom_Update\s*\(/), "NetRoom_Update() must be called every frame, also inside menus");
@@ -103,6 +114,9 @@ function build(project, target) {
 	const dir = existing(project), t = TARGETS[target];
 	if (!t)
 		return Promise.reject(new Error(`Targets: ${Object.keys(TARGETS).join(", ")}`));
+	// Of a mapped ROM, the program is in the first segments and the others go in and out
+	const main = fs.readFileSync(path.join(dir, "project_config.js"), "utf8").match(/^\s*ROMMainSegments\s*=\s*(\d+)/m);
+	const limit = t.mapped && main && +main[1] ? Math.min(t.limit, t.base + main[1] * 0x2000) : t.limit;
 	return new Promise((resolve, reject) => {
 		const p = spawn(process.execPath, [path.join(ROOT, "engine/script/js/build.js"), `target=${target}`], { cwd: dir, stdio: ["ignore", "pipe", "pipe"] });
 		let log = "";
@@ -114,45 +128,87 @@ function build(project, target) {
 			const lines = log.split("\n").filter(l => /error|warning|undefined/i.test(l) && !/Skip /.test(l));
 			const file = path.join(dir, "out", t.dir, `${project}.${t.ext}`), map = path.join(dir, "out", t.dir, `${project}.map`);
 			if (code || !fs.existsSync(file) || !fs.existsSync(map))
-				return reject(new Error(`${target} failed\n${(lines.length ? lines : log.split("\n").slice(-30)).slice(0, 40).join("\n")}`));
+				return reject(new Error(`${target} failed${code ? "" : ` (no ${file}: see OutDir in projects/nettac/project_config.js)`}\n${(lines.length ? lines : log.split("\n").slice(-30)).slice(0, 40).join("\n")}`));
 			const area = {};
 			for (const m of fs.readFileSync(map, "utf8").matchAll(/^\s+([0-9A-F]{8})\s+([sl])__(\w+)/gm))
 				area[m[2] + m[3]] = parseInt(m[1], 16);
 			const end = area.sINITIALIZER + area.lINITIALIZER, ram = Math.max(area.sDATA + area.lDATA, (area.sINITIALIZED || 0) + (area.lINITIALIZED || 0));
 			const hex = n => n.toString(16).toUpperCase() + "h";
 			// The tool cuts a ROM that is too big without an error
-			if (end > t.limit)
-				return reject(new Error(`${target}: the program ends at ${hex(end)}, ${end - t.limit} bytes after the limit (${hex(t.limit)})`));
+			if (end > limit)
+				return reject(new Error(`${target}: the program ends at ${hex(end)}, ${end - limit} bytes after the limit (${hex(limit)})`));
+			const segments = Object.keys(area).filter(k => t.mapped && /^lSEG\d+$/.test(k) && area[k]);
+			for (const k of segments)
+				if (area[k] > 0x2000)
+					return reject(new Error(`${target}: segment ${k.slice(4)} has ${area[k]} bytes, ${area[k] - 0x2000} more than fit`));
 			if (ram > t.ram)
 				return reject(new Error(`${target}: the variables end at ${hex(ram)}, after ${hex(t.ram)}: too close to the stack and to the system`));
-			resolve({ file, text: `${target}: ${file}\n  program ${hex(t.base)}-${hex(end)}, ${t.limit - end} bytes free; variables ${hex(area.sDATA)}-${hex(ram)}, ${t.ram - ram} bytes free` +
+			// Until main() turns the registers of the Yamanooto off, they hide 7FFCh-7FFFh
+			if (target === "ROM_YAMANOOTO") {
+				const hides = (from, size) => from < 0x8000 && from + size > 0x7FFC;
+				const main = parseInt((fs.readFileSync(map, "utf8").match(/^\s+([0-9A-F]{8})\s+_main\b/m) || [, "0"])[1], 16);
+				if (!yamanootoOff(dir))
+					return reject(new Error(`${target}: ${YAMANOOTO_OFF}`));
+				if (hides(main, 16) || hides(area.sINITIALIZER, area.lINITIALIZER))
+					return reject(new Error(`${target}: the start of main() or the initial values are in 7FFCh-7FFFh, hidden by the registers of the cartridge. Change the order of ProjModules or LibModules`));
+			}
+			resolve({ file, text: `${target}: ${file}\n  program ${hex(t.base)}-${hex(end)}, ${limit - end} bytes free; variables ${hex(area.sDATA)}-${hex(ram)}, ${t.ram - ram} bytes free` +
+				(t.mapped ? `\n  ${fs.statSync(file).size / 1024} KB, other segments used: ${segments.length}` : "") +
 				(lines.length ? "\n" + lines.slice(0, 20).join("\n") : "") });
 		});
 	});
 }
 
-// UF2 of the PicoVerse 2350: firmware, record of the ROM, ROM and FM-PAC BIOS
-function uf2(rom, firmware, fmpac, name) {
-	if (!firmware)
-		throw new Error("Give the clone of the firmware (or set PICOVERSE): git clone -b yamanooto-rede https://github.com/djogopatrao/msx-picoverse-public.git");
-	const base = path.join(firmware, "2350/software/yamanooto");
-	const isClone = fs.existsSync(base);
-	const fw = fs.readFileSync(isClone ? path.join(base, "pico/yamanooto/dist/yamanooto.bin") : firmware);
-	const pac = fs.readFileSync(fmpac || path.join(base, "fmpac/FMPCCMFC.BIN")), data = fs.readFileSync(rom);
-	if (!fw.includes("yamanooto-rede") || !fw.includes("PRIVMSG "))
-		throw new Error("This firmware has no IRC: use yamanooto-rede 1.2 or newer");
-	if (data.length !== 32768 || data.toString("latin1", 0, 2) !== "AB")
-		throw new Error("Only plain ROMs of 32 KB");
+// Firmware of the PicoVerse 2350, and FM-PAC BIOS if it is at hand. where: clone of its repository, or the file yamanooto.bin
+function readFirmware(where) {
+	if (!where)
+		throw new Error(`Give the firmware (or set PICOVERSE): a clone of its repository, or the file yamanooto.bin. ${FIRMWARE}`);
+	if (!fs.existsSync(where))
+		throw new Error(`There is no ${where}. ${FIRMWARE}`);
+	const isClone = fs.statSync(where).isDirectory(), base = path.join(where, "2350/software/yamanooto");
+	const file = isClone ? path.join(base, "pico/yamanooto/dist/yamanooto.bin") : where;
+	const bios = isClone ? path.join(base, "fmpac/FMPCCMFC.BIN") : path.join(path.dirname(where), "FMPCCMFC.BIN");
+	if (!fs.existsSync(file))
+		throw new Error(`There is no ${file}. ${FIRMWARE}`);
+	const data = fs.readFileSync(file);
+	if (!data.includes("yamanooto-rede") || !data.includes("PRIVMSG "))
+		throw new Error(`${file} has no network with IRC: it takes yamanooto-rede 1.2 or newer, not the official firmware. ${FIRMWARE}`);
+	return { data, bios: fs.existsSync(bios) ? fs.readFileSync(bios) : null };
+}
+
+// UF2 of the PicoVerse 2350: firmware, record of the ROM, ROM and FM-PAC BIOS.
+// The cartridge is always a Yamanooto. It starts as Konami SCC with banks 0 to 3, which also serves a plain ROM
+function uf2(rom, firmware, { name, target = "ROM_32K", fmpac = false }) {
+	const t = TARGETS[target], data = fs.readFileSync(rom), kb = data.length / 1024;
+	if (!t || !t.max)
+		throw new Error(`An UF2 takes ${Object.keys(TARGETS).filter(k => TARGETS[k].max).join(", ")}`);
+	if (data.toString("latin1", 0, 2) !== "AB")
+		throw new Error(`${rom} does not start with AB: it is not a ROM for 4000h`);
+	if (t.mapped ? kb % 8 || kb < 64 || kb > t.max : kb !== t.max)
+		throw new Error(`${rom} has ${kb} KB: ${target} takes ${t.mapped ? `64 to ${t.max} KB, in steps of 8` : t.max + " KB"}`);
+	const fw = readFirmware(firmware);
+	if (fmpac && !fw.bios)
+		throw new Error(`The FM-PAC BIOS (FMPCCMFC.BIN) is missing: put it beside yamanooto.bin. ${FIRMWARE}`);
 	const record = Buffer.alloc(59);
 	record.write(name.replace(/[^\x20-\x7E]/g, "").slice(0, 49), "latin1");
-	record[50] = 0x41;							// As a Yamanooto cartridge. The ROM must not write in 4000h-BFFFh
-	record.writeUInt32LE(data.length, 51);
-	const image = Buffer.concat([fw, record, data, pac]), count = Math.ceil(image.length / 256), out = Buffer.alloc(count * 512);
+	record[50] = 0x41 | (fmpac ? 0x20 : 0);		// 40h: saves belong to the name of the game. 20h: expanded slot with the FM-PAC BIOS
+	record.writeUInt32LE(data.length, 51);		// The other 4 bytes: 0 = network in ports 5Ch-5Dh
+	const image = Buffer.concat([fw.data, record, data, fw.bios || Buffer.alloc(0)]), count = Math.ceil(image.length / 256), out = Buffer.alloc(count * 512);
 	for (let i = 0; i < count; ++i) {
 		[0x0A324655, 0x9E5D5157, 0x2000, 0x10000000 + i * 256, 256, i, count, 0xE48BFF59].forEach((v, k) => out.writeUInt32LE(v, i * 512 + k * 4));
 		image.copy(out, i * 512 + 32, i * 256, (i + 1) * 256);
 		out.writeUInt32LE(0x0AB16F30, i * 512 + 508);
 	}
+	return out;
+}
+
+// UF2 of a project already built
+function makeUF2(project, target, firmware, fmpac) {
+	const dir = existing(project), t = TARGETS[target];
+	const rom = path.join(dir, "out", t ? t.dir : "", `${project}.rom`), out = path.join(dir, "out", `${project}.uf2`);
+	if (t && !fs.existsSync(rom))
+		throw new Error(`Build the target ${target} first`);
+	fs.writeFileSync(out, uf2(rom, firmware, { name: project, target, fmpac }));
 	return out;
 }
 
@@ -186,4 +242,4 @@ function decode(line) {
 	}
 }
 
-module.exports = { ROOT, TARGETS, TOPICS, guide, findAPI, create, check, build, uf2, decode };
+module.exports = { ROOT, TARGETS, TOPICS, guide, findAPI, create, check, build, uf2, makeUF2, decode };

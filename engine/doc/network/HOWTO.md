@@ -29,7 +29,7 @@ Optim = "Size";
 
 `msxgl_config.h`: the options are optional; see the end of the one in `projects/nettac`.
 
-The ROM must be plain, 32 KB, with the BIOS in page 0, and must never write to 4000h-BFFFh (in the PicoVerse those are the bank registers of the cartridge). A bigger game can use a mapped ROM with UNAPI, or `ROM_YAMANOOTO` in the PicoVerse, if the network modules and everything they call stay in banks that are always visible; only the 32 KB ROM has been tested.
+The ROM must be plain, 32 KB, with the BIOS in page 0, and must never write to 4000h-BFFFh (in the PicoVerse those are the bank registers of the cartridge). A bigger game can use `ROM_KONAMI_SCC` (up to 2 MB) or `ROM_YAMANOOTO`, if the network modules and everything they call stay in banks that are always visible: see [Which ROM](FIRMWARE.md#which-rom), and its warning about `ROM_YAMANOOTO`.
 
 ## 3. Start
 
@@ -142,11 +142,11 @@ The other events are optional, and tell what to show: `RESIGN`, `TIMEOUT`, `DRAW
 
 ```sh
 cd projects/nettac
-export PICOVERSE=<clone of the firmware>       # only for the UF2
+export PICOVERSE=<firmware>       # only for the UF2: clone or yamanooto.bin, see FIRMWARE.md
 ../../tools/build/Node/node build_all.js yourgame
 ```
 
-It gives `out/yourgame.rom`, `out/YOURGAME.COM` and `out/yourgame.uf2`, and stops if the program or its variables do not fit. MSXgl by itself cuts a ROM that is too big without telling.
+It gives `out/yourgame.rom`, `out/YOURGAME.COM` and `out/yourgame.uf2`, and stops if the program or its variables do not fit. MSXgl by itself cuts a ROM that is too big without telling. For a ROM with a mapper: `--rom ROM_KONAMI_SCC` or `--rom ROM_YAMANOOTO`.
 
 ## 10. Test
 

@@ -18,6 +18,8 @@ Tabs; `Module_Function` for functions, `g_Name` for globals, `s_Name` for static
 
 * **The start code of a ROM does not clear the RAM.** A global without a value has garbage. That of MSX-DOS programs does clear it, so a `.COM` may hide the mistake.
 * The build does not tell when a ROM passes 32 KB: use `build_project` of the MCP server or `projects/nettac/build_all.js`.
+* With `ROM_YAMANOOTO`, `main()` must start with `YAMANOOTO_ENABLE(FALSE)`: see [FIRMWARE.md](engine/doc/network/FIRMWARE.md). Prefer `ROM_KONAMI_SCC` up to 2 MB.
+* Do not build two targets with a mapper at the same time: they share a temporary file.
 * SDCC 4.6 can generate wrong code for inlined string functions when registers are scarce. A test on the PC does not show it: run the program in an emulator too.
 * `static` functions and variables, 8-bit types and no recursion make smaller and faster code. No floating point.
 
@@ -32,7 +34,7 @@ Read `engine/doc/network/HOWTO.md` before writing any of it. The MCP server in `
 | `create_network_game` | a new project with a small complete game |
 | `check_project` | mistakes that compile but fail with two players |
 | `build_project` | build `ROM_32K` or `DOS1` and check the sizes |
-| `make_uf2` | pack the ROM for the PicoVerse 2350 |
+| `make_uf2` | pack the ROM (`ROM_32K`, `ROM_KONAMI_SCC` or `ROM_YAMANOOTO`) for the PicoVerse 2350. The firmware: `network_guide(firmware)` |
 | `decode_message` | explain a line of the IRC channel |
 
 Steps for an existing game:

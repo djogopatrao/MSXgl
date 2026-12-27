@@ -19,17 +19,13 @@ const tools = [
 	{ name: "check_project", description: "Find network mistakes that compile but fail on a real MSX or with two players.", readOnly: true,
 		props: { project }, required: ["project"], run: a => m.check(a.project) },
 	{ name: "build_project", description: "Build a project and check that the program and the variables fit.",
-		props: { project, target: { type: "string", enum: Object.keys(m.TARGETS), description: "ROM_32K = .rom, DOS1 = .com" } }, required: ["project", "target"],
+		props: { project, target: { type: "string", enum: Object.keys(m.TARGETS), description: "ROM_32K = plain .rom, DOS1 = .com. Bigger .rom: ROM_KONAMI_SCC (up to 2 MB) or ROM_YAMANOOTO (up to 8 MB)" } }, required: ["project", "target"],
 		run: async a => (await m.build(a.project, a.target)).text },
-	{ name: "make_uf2", description: "Pack the .rom already built of a project with the firmware of the PicoVerse 2350 cartridge.",
-		props: { project, firmware: text("Clone of the firmware. Default: variable PICOVERSE") }, required: ["project"],
-		run: a => {
-			const dir = path.join(m.ROOT, "projects", a.project), rom = path.join(dir, `out/rom/${a.project}.rom`), out = path.join(dir, `out/${a.project}.uf2`);
-			if (!/^[a-z0-9_]{1,8}$/.test(a.project) || !fs.existsSync(rom))
-				throw new Error("Build the target ROM_32K first");
-			fs.writeFileSync(out, m.uf2(rom, a.firmware || process.env.PICOVERSE, null, a.project));
-			return out;
-		} },
+	{ name: "make_uf2", description: "Pack the .rom already built of a project with the firmware of the PicoVerse 2350 cartridge. Where to get the firmware: network_guide(firmware).",
+		props: { project, target: { type: "string", enum: Object.keys(m.TARGETS).filter(k => m.TARGETS[k].max), description: "Target of the .rom. Default: ROM_32K" },
+			firmware: text("Clone of the firmware repository, or its file yamanooto.bin. Default: variable PICOVERSE"),
+			fmpac: { type: "boolean", description: "Expanded slot with the FM-PAC BIOS, for games that look for it. Default: false" } }, required: ["project"],
+		run: a => m.makeUF2(a.project, a.target || "ROM_32K", a.firmware || process.env.PICOVERSE, a.fmpac === true) },
 	{ name: "decode_message", description: "Explain a message of a room, as seen in the IRC channel.", readOnly: true,
 		props: { line: text("Line with MGL1") }, required: ["line"], run: a => m.decode(a.line) },
 ];

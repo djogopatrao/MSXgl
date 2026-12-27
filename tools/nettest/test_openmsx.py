@@ -5,7 +5,7 @@ The I/O of the network is served by this program: ports 5Ch-5Dh by the code of t
 (PicoVerse 2350), or ports 06h-07h of the SM-X BIOS by a simulated WiFi module (UNAPI).
 
 Usage: PICOVERSE=<firmware clone> python3 test_openmsx.py --bios ESP8266.rom --dos FOLDER
-           [--only internet|lan|alone] [--photos FOLDER] MACHINE:KIND ...
+           [--only internet|lan|alone] [--rom TARGET] [--photos FOLDER] MACHINE:KIND ...
 KIND: pico (.rom), unapi (.rom, UNAPI in another slot), dos1 or dos2 (.com), none (.rom, no network).
 ESP8266.rom: MSX-SM/WiFi in github.com/ducasp/MSX-Development. FOLDER: MSXDOS.SYS, COMMAND.COM,
 MSXDOS2.SYS and COMMAND2.COM, as in tools/build/DOS. Build projects/nettac first."""
@@ -25,6 +25,7 @@ import base
 from base import check
 
 OUT = base.HERE.parents[1] / "projects/nettac/out"
+ROMS = {"ROM_32K": ("rom", "0x4000"), "ROM_KONAMI_SCC": ("konami", "KonamiSCC"), "ROM_YAMANOOTO": ("yama", "Yamanooto")}
 TCL = r'''
 set s [socket 127.0.0.1 @PORT@]
 fconfigure $s -translation binary -buffering none
@@ -84,11 +85,11 @@ class Emulated(base.Msx):
         (d / "home").mkdir(parents=True)
         point = lambda a, reg, q, cond="": f'debug set_bp {a} {{{cond}}} {{ {reg} [ask "r {q} [machine_info time]"] }}\n'
         io = ""
-        rom = OUT / "rom/nettac.rom"
+        rom = OUT / ROMS[args.rom][0] / "nettac.rom"
         after = lambda data, at, *codes: [at + i + 2 for i in range(len(data) - 1) if data[i:i + 2] in codes]
         if self.pico:
             for q, code in enumerate((b"\xdb\x5c", b"\xdb\x5d")):
-                io += "".join(point(a, "reg A", q, "[pc_in_slot 1]") for a in after(rom.read_bytes(), 0x4000, code))
+                io += "".join(point(a, "reg A", q, "[pc_in_slot 1]") for a in after(rom.read_bytes()[:0x8000], 0x4000, code))
             ports = 0x5C, 0x5D
         elif self.module:
             data, slot = args.bios.read_bytes(), 2 if kind == "unapi" else 1
@@ -109,7 +110,7 @@ class Emulated(base.Msx):
             (d / "disk/AUTOEXEC.BAT").write_text("NETTAC\r\n")
             media = ["-carta", str(args.bios), "-romtype", "0x4000", "-diska", str(d / "disk")]
         else:
-            media = ["-carta", str(rom), "-romtype", "Yamanooto" if self.pico else "0x4000"]   # as the firmware maps it
+            media = ["-carta", str(rom), "-romtype", "Yamanooto" if self.pico else ROMS[args.rom][1]]   # as the firmware maps it
             if kind == "unapi":
                 media += ["-cartb", str(args.bios), "-romtype", "0x4000"]
         (d / "r.tcl").write_text(TCL.replace("@IO@", io).replace("@PORT@", str(server.getsockname()[1])))
@@ -343,7 +344,7 @@ def leave_dos(s):
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("machines", nargs="+"); p.add_argument("--bios", type=Path); p.add_argument("--dos", type=Path)
-    p.add_argument("--photos", type=Path); p.add_argument("--only", choices=("internet", "lan", "alone")); a = p.parse_args()
+    p.add_argument("--rom", choices=ROMS, default="ROM_32K"); p.add_argument("--photos", type=Path); p.add_argument("--only", choices=("internet", "lan", "alone")); a = p.parse_args()
     s, code = None, 1
     try:
         s = Session(a, a.machines)

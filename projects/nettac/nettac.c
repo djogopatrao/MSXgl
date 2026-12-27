@@ -1245,6 +1245,9 @@ void SetupScreen()
 //-----------------------------------------------------------------------------
 void main()
 {
+	#if (IS_ROM_MAPPER(ROM_YAMANOOTO))
+	YAMANOOTO_ENABLE(FALSE);	// First of all: while the registers are on, the program cannot be read in 7FFCh-7FFFh
+	#endif
 	g_Is50Hz = Sys_Is50Hz();
 	SetupScreen();
 	Net_Copy(g_Room, "TABLE1", NETROOM_ROOM_SIZE);
