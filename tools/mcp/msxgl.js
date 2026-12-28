@@ -165,9 +165,11 @@ function readFirmware(where) {
 		throw new Error(`Give the firmware (or set PICOVERSE): a clone of its repository, or the file yamanooto.bin. ${FIRMWARE}`);
 	if (!fs.existsSync(where))
 		throw new Error(`There is no ${where}. ${FIRMWARE}`);
-	const isClone = fs.statSync(where).isDirectory(), base = path.join(where, "2350/software/yamanooto");
-	const file = isClone ? path.join(base, "pico/yamanooto/dist/yamanooto.bin") : where;
-	const bios = isClone ? path.join(base, "fmpac/FMPCCMFC.BIN") : path.join(path.dirname(where), "FMPCCMFC.BIN");
+	const isClone = fs.statSync(where).isDirectory(), base = path.join(where, "2350/software");
+	// Older clones have it in the second place, where now is the official firmware
+	const places = ["yamanooto-rede/pico", "yamanooto/pico/yamanooto"].map(p => path.join(base, p, "dist/yamanooto.bin"));
+	const file = isClone ? places.find(p => fs.existsSync(p)) || places[0] : where;
+	const bios = isClone ? path.join(base, "yamanooto/fmpac/FMPCCMFC.BIN") : path.join(path.dirname(where), "FMPCCMFC.BIN");
 	if (!fs.existsSync(file))
 		throw new Error(`There is no ${file}. ${FIRMWARE}`);
 	const data = fs.readFileSync(file);

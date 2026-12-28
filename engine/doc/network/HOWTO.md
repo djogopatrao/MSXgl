@@ -154,6 +154,7 @@ It gives `out/yourgame.rom`, `out/YOURGAME.COM` and `out/yourgame.uf2`, and stop
 2. Losses: switch the router off for a minute in the middle of a game.
 3. One real MSX against the PC: `tools/nettest/opponent.py` does it for Net Tic-Tac-Toe. For another game, change its rules (`HOST_NETTAC` in `host.c`).
 4. A real MSX of each kind. Timing and slots differ from the emulator.
+5. The local network **and** the internet, on the real machines. They fail for different reasons: the local network depends on broadcasts, which a simulated network always delivers and a real WiFi module may not. See [When the local network does not connect](README.md#when-the-local-network-does-not-connect).
 
 ## Offline modes
 

@@ -21,8 +21,10 @@ FLAGS = []                                              # opponent.py: the rules
 def firmware():
     """Folder of the yamanooto-rede firmware: rede.h and esp.h."""
     p = os.environ.get("PICOVERSE")
-    f = p and Path(p) / "2350/software/yamanooto/pico/yamanooto"
-    if not f or not (f / "rede.h").exists():
+    # The second place is the one of older clones
+    places = [Path(p) / "2350/software" / d for d in ("yamanooto-rede/pico", "yamanooto/pico/yamanooto")] if p else []
+    f = next((d for d in places if (d / "rede.h").exists()), None)
+    if not f:
         raise SystemExit("Set PICOVERSE to a clone of the firmware:\n"
                          "  git clone -b yamanooto-rede https://github.com/djogopatrao/msx-picoverse-public.git")
     return f

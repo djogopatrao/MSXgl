@@ -19,6 +19,8 @@ Version 1. Implemented by `network/net_room.c`. The MCP tool `decode_message` ex
 
 Hello goes to everybody each second until the two know each other's session. Then *alive* goes each second without another datagram. 8 s of silence means connection lost; 120 s, that the other one left.
 
+"Everybody" is the broadcast address, with the port of the room as source and destination. MSXgl sends to 255.255.255.255; accept also the broadcast address of the subnet, such as 192.168.0.255. After the first valid hello, answer straight to the address and port it came from.
+
 ## Messages
 
 Text, with fields separated by one space. All start with `MGL1 `; anything else in the channel is ignored. *Match* is 8 hexadecimal digits chosen for each game.
@@ -65,6 +67,18 @@ An observer does not confirm. If a number is missing, a move comes from the wron
 ## Observers
 
 The player who invited (the host) answers `HI W` with `S`, counts the observers and tells the count with `N` when it changes. The count goes down when IRC tells that one left. Observers wait in the channel between games, and get `S` when the next one starts.
+
+## Another computer in the same room
+
+Nothing here is particular to the MSX: a program for another computer can enter the same rooms, with the same game id, rules, snapshot and checksum. Net Tic-Tac-Toe was ported to the ZX Spectrum Next (the port is not in this repository) and plays against an MSX.
+
+The short way is to keep `net_room`, `net_irc`, `net_lan` and `net_unapi` as they are, and write only what is below them: the function that calls the UNAPI, for the few functions `net_unapi.c` uses. What was learned with the ESP8266 of the Next and its AT commands:
+
+* **Broadcast.** Alternate each hello between 255.255.255.255 and the broadcast address of the subnet (`AT+CIPSTA?` gives the mask). With its own access point on, the module may send 255.255.255.255 only there.
+* **Power saving.** Send `AT+SLEEP=0`: a radio that sleeps may miss broadcasts. The first version did neither of the two and did not find the MSX in the local network, although the internet worked. With both it did; which one was decisive is not known.
+* **Address of who sends.** `AT+CIPDINFO=1`, and open UDP with the port of the room as local port and mode 2: `AT+CIPSTART="UDP","255.255.255.255",port,port,2`. Give address and port in each `AT+CIPSEND`.
+* **Never wait.** Sending takes several answers of the module (`OK`, `>`, `SEND OK`). Go on with the game meanwhile, and keep what arrives in an interrupt.
+* **Internet.** Plain TCP to port 6667 is enough: players with and without encryption meet in the same server.
 
 ## Changing it
 

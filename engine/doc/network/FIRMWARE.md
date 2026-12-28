@@ -4,11 +4,11 @@ A `.UF2` for the PicoVerse 2350 is the firmware of the cartridge followed by the
 
 ## Where to get it
 
-**The network is not in the official firmware yet.** Checked on 27 December 2026:
+**The network is not in the official firmware yet.** Checked on 28 December 2026:
 
 | Repository | Yamanooto firmware | Network and IRC | Fixes for saving in the flash |
 |---|---|---|---|
-| [cristianoag/msx-picoverse-public](https://github.com/cristianoag/msx-picoverse-public), the official one, by Cristiano Goncalves | up to release 20261226 | **no** | yes (pull requests 131 and 132) |
+| [cristianoag/msx-picoverse-public](https://github.com/cristianoag/msx-picoverse-public), the official one, by Cristiano Goncalves | up to release 20261226 | **no**; proposed in [pull request 134](https://github.com/cristianoag/msx-picoverse-public/pull/134), still open | yes (pull requests 131 and 132) |
 | [djogopatrao/msx-picoverse-public](https://github.com/djogopatrao/msx-picoverse-public/tree/yamanooto-rede), branch `yamanooto-rede` | `yamanooto-rede` 1.2 | **yes** | yes |
 
 Use the second one until the official repository has the network; then prefer the official one. The tool refuses a firmware without network, so nothing goes wrong by trying. To look by hand:
@@ -16,6 +16,8 @@ Use the second one until the official repository has the network; then prefer th
 ```sh
 grep -ac "PRIVMSG " yamanooto.bin    # 0: no network
 ```
+
+**The folder changed.** In that branch the firmware with network is now in `2350/software/yamanooto-rede/pico`. The old place, `2350/software/yamanooto`, has the official firmware, without network. The tools of MSXgl look in both; an MSXgl from before 28 December 2026 only in the old one.
 
 ### A. Clone of the repository
 
@@ -29,13 +31,13 @@ export PICOVERSE=$PWD/msx-picoverse-public
 ### B. Only the file
 
 ```sh
-base=https://raw.githubusercontent.com/djogopatrao/msx-picoverse-public/yamanooto-rede/2350/software/yamanooto
-curl -fLO $base/pico/yamanooto/dist/yamanooto.bin
-curl -fLO $base/fmpac/FMPCCMFC.BIN                   # only for --fmpac, in the same folder
+base=https://raw.githubusercontent.com/djogopatrao/msx-picoverse-public/yamanooto-rede/2350/software
+curl -fLO $base/yamanooto-rede/pico/dist/yamanooto.bin
+curl -fLO $base/yamanooto/fmpac/FMPCCMFC.BIN                   # only for --fmpac, in the same folder
 export PICOVERSE=$PWD/yamanooto.bin
 ```
 
-In the repository the files are in `2350/software/yamanooto/pico/yamanooto/dist/yamanooto.bin` and `2350/software/yamanooto/fmpac/FMPCCMFC.BIN`. Version 1.2 has 84568 bytes and this SHA-256:
+Version 1.2 has 84568 bytes and this SHA-256:
 
 ```
 9fa4d2ecc175294ab5140f613d1fb56532e67d22f9cd82bce7c248867beed7e2  yamanooto.bin
@@ -43,7 +45,7 @@ In the repository the files are in `2350/software/yamanooto/pico/yamanooto/dist/
 
 ### C. Compile it
 
-Only to change the firmware. It needs the Pico SDK 2.3.1 and GCC 15.2.1: see the [README of the firmware](https://github.com/djogopatrao/msx-picoverse-public/blob/yamanooto-rede/2350/software/yamanooto/pico/yamanooto/README.md) (in Portuguese).
+Only to change the firmware. It needs the Pico SDK 2.3.1 and GCC 15.2.1: see the [README of the firmware](https://github.com/djogopatrao/msx-picoverse-public/blob/yamanooto-rede/2350/software/yamanooto-rede/pico/README.md) (in Portuguese).
 
 ## Make the UF2
 

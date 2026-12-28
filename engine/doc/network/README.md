@@ -74,6 +74,18 @@ A public IRC network is a favor of others: do not flood it. A room sends a few s
 
 The device keeps the network name and password. `Net_GetStatus()`, `Net_GetLocalIP()` (UNAPI) and `Net_GetSetupHint()` give the state to show to the player. **Choosing the network from inside a game is not possible yet**: UNAPI has no function for it (each adapter has its own setup), and the firmware 1.2 does not offer its WiFi settings to a game (they are set in the PicoVerse Explorer). It needs a new firmware command; see *Pending*.
 
+## When the local network does not connect
+
+The two find each other with UDP broadcasts; the internet uses a TCP connection to a server. So one may work without the other. In this order:
+
+1. Same room name, same game and version, and both in *local network*.
+2. Both in the same network: not one in the guest network, and no *client isolation* (or *AP isolation*) in the router.
+3. Only two in the room: a third one, such as an `opponent.py` left running, takes the place.
+4. Try the internet with the same machines. If it works, the WiFi and the device are fine, and what is missing are the broadcasts.
+5. Play each machine against `opponent.py` in a PC of the same network, to find which side fails. The firewall of the PC must let UDP in, ports 45000 to 61383.
+
+If you are writing the driver of a device, see [Another computer in the same room](PROTOCOL.md#another-computer-in-the-same-room).
+
 ## Limits and pending work
 
 * **Action games**: rooms are for turn-based games. A message takes from 0.1 s to a few seconds over IRC, and servers limit how many are sent. Action games need another kind of room, over UDP: small states sent many times a second, where a new one replaces a lost one, delay compensation, and someone to introduce the two MSX to each other through their routers. Not written yet.
@@ -100,13 +112,14 @@ PICOVERSE=<firmware clone> python3 tools/nettest/opponent.py --internet     # wi
 
 ## Tested on
 
-Net Tic-Tac-Toe on real machines, against the computer, in the local network and over the internet, with chat:
+Net Tic-Tac-Toe on real machines, in the local network and over the internet:
 
 | One side | Other side | Result |
 |---|---|---|
 | `.UF2`, PicoVerse 2350 in a turbo R | `.COM` in an SM-X | works |
 | `.UF2`, PicoVerse 2350 in a turbo R | `.ROM` in an SM-X, loaded with SofaRun | works |
 | `.UF2`, PicoVerse 2350 in a turbo R | `.ROM` in an SM-X, from a Carnivore2 (written with C2MAN) | **the ROM does not start** |
+| Port to the ZX Spectrum Next, with its ESP8266 | SM-X | works |
 
 **Open problem, Carnivore2.** The game does not open from the cartridge's menu, neither with the normal start nor with `R` (reset and start). The cause is not known. C2MAN registers a 32 KB ROM to be started by a jump to its INIT address, without a reset, and that cannot work with `ROMDelayBoot = true`: INIT only installs a hook and returns to the BIOS. But `R` resets the MSX and fails too, so there is something else. On such a machine, use the `.COM` or SofaRun.
 
