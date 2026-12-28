@@ -83,7 +83,7 @@ module.exports.check = function (map, rels, o)
 		for (let m of text.matchAll(/^S (\S+) (Def|Ref)/gm))
 		{
 			let address = s[m[1]];
-			if (m[1].startsWith(".") || address === undefined || address >= HIGH || o.allow.includes(m[1]))
+			if (m[1].startsWith(".") || address === undefined || address >= HIGH || o.allow.includes(m[1]) || o.allow.includes(m[1].slice(1)))
 				continue;
 			if (m[2] === "Def")
 			{

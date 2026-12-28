@@ -15,7 +15,7 @@ import base
 import test_openmsx as emu
 import test_party as party
 from base import check
-from test_dos import SYSTEM, differences
+from test_dos import differences, system
 
 OUT = base.HERE.parents[1] / "projects/netparty/out"
 MSX1, MSX2, TR = "Gradiente_Expert_GPC-1:dos2:nextor_ram", "Philips_NMS_8245:dos2:msxdos2_ram", "Panasonic_FS-A1ST:dos2"
@@ -58,7 +58,7 @@ class Party:
         self.until(lambda: self.prompt(m), 25, "MSX-DOS")
         time.sleep(.5)
         self.prompt(m)
-        self.system[i] = m.tcl(SYSTEM)
+        self.system[i] = system(m)
         m.tcl('type_via_keybuf "netparty\\r"')
         self.until(lambda: "YOUR NAME" in m.screen(), 25, "the program")
         m.tcl("set throttle on")
@@ -151,7 +151,7 @@ class Party:
                 continue
             self.until(lambda: self.prompt(m), 15, "back to MSX-DOS")
             time.sleep(.5); self.prompt(m)
-            after = m.tcl(SYSTEM)
+            after = system(m)
             check(after == self.system[i], f"system of {m.spec} changed\n" + differences(self.system[i], after))
             m.tcl('type_via_keybuf "dir /w\\r"')
         for m, key in zip(self.m, how):
@@ -246,7 +246,7 @@ def lost(s):
     # Ctrl+STOP in the middle of the match, and again into the same place
     c.tcl("keymatrixdown 6 2; after time .1 {keymatrixdown 7 16}; after time .4 {keymatrixup 7 16; keymatrixup 6 2}")
     s.until(lambda: s.prompt(c), 10, "MSX-DOS"); time.sleep(.5)
-    check((now := c.tcl(SYSTEM)) == s.system[2], "system changed\n" + differences(s.system[2], now))
+    check((now := system(c)) == s.system[2], "system changed\n" + differences(s.system[2], now))
     s.until(lambda: "CAIO: LEFT" in b.screen(), 5, "left")
     s.flows(2, [host, b])
     # The host disappears

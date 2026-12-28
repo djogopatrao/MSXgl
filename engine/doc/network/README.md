@@ -11,6 +11,7 @@ Libraries to write **one** game source that plays over the network in three form
 The `.UF2` holds the same bytes as the `.ROM`, packed with the cartridge firmware ([yamanooto-rede](https://github.com/djogopatrao/msx-picoverse-public/tree/yamanooto-rede) 1.2 or newer; it is not in the official firmware yet, see [FIRMWARE.md](FIRMWARE.md)). The game finds the device when it starts, so nothing in its source depends on the format.
 
 * [HOWTO.md](HOWTO.md): how to add it to a game.
+* [PARTY.md](PARTY.md): real-time rooms for action games in the local network, games as MSX-DOS 2 programs, and one program for MSX1 and MSX2.
 * [PROTOCOL.md](PROTOCOL.md): what goes through the network.
 * [FIRMWARE.md](FIRMWARE.md): the firmware of the PicoVerse 2350: where to get it, how to make the `.UF2`, and which ROMs it takes.
 * [`projects/nettac`](../../../projects/nettac): Net Tic-Tac-Toe, the demo that uses everything. It is also the sample `s_nettac` in [`projects/samples`](../../../projects/samples), with `emul/rom/s_nettac.rom` and `emul/dsk/DOS1_s_nettac.dsk` ready to run.
@@ -30,6 +31,8 @@ The `.UF2` holds the same bytes as the `.ROM`, packed with the cartridge firmwar
  net_pico  net_unapi   cartridge ports 5Ch-5Dh  |  TCP/IP UNAPI
 ```
 
+Action games use `net_party` instead of `net_room`: one host and up to 7 guests in the local network, directly over `net`, with a TCP/IP UNAPI. See [PARTY.md](PARTY.md).
+
 | Module | Code | RAM | What it does |
 |---|---|---|---|
 | `network/net` | 856 | 261 | Device detection, state, address, UDP, text functions |
@@ -38,6 +41,9 @@ The `.UF2` holds the same bytes as the `.ROM`, packed with the cartridge firmwar
 | `network/net_irc` | 3995 | 821 | IRC client, or the one inside the cartridge |
 | `network/net_lan` | 1562 | 308 | Pairing and lost connections in the local network |
 | `network/net_room` | 7000 | 744 | The room |
+| `network/net_party` | 7950 | 1282 | Real-time rooms (`.COM`; RAM with the default sizes) |
+| `dos_app` | 488 | 7 | Timer interrupt and clean exit in MSX-DOS 2 |
+| `game/dual_video` | 742 | 195 | SCREEN 1 or 4, by the machine |
 | `game/turn_clock` | 552 | 14 | Clock of two sides |
 | `game/text_log` | 791 | 291 | Messages on the screen |
 | `game/text_input` | 380 | 70 | Typing |
@@ -88,7 +94,8 @@ If you are writing the driver of a device, see [Another computer in the same roo
 
 ## Limits and pending work
 
-* **Action games**: rooms are for turn-based games. A message takes from 0.1 s to a few seconds over IRC, and servers limit how many are sent. Action games need another kind of room, over UDP: small states sent many times a second, where a new one replaces a lost one, delay compensation, and someone to introduce the two MSX to each other through their routers. Not written yet.
+* **Action games over the internet**: `net_room` is for turn-based games, and [`net_party`](PARTY.md) only works in the local network. Over the internet they need delay compensation, and someone to introduce the MSX to each other through their routers. Not written yet.
+* **Action games with the PicoVerse 2350**: its firmware listens to one address only. It needs a firmware command.
 * **WiFi setup** from inside the game, for the PicoVerse 2350: needs a firmware command.
 * **Observers in the local network**: the firmware listens to one address only.
 * Two results that cross in the network (one resigns at the same instant the other runs out of time) may be seen differently by each side.
@@ -96,7 +103,7 @@ If you are writing the driver of a device, see [Another computer in the same roo
 
 ## Tests
 
-`tools/nettest` has two suites. Both use the real code of the cartridge firmware (`PICOVERSE` = clone of it) and an IRC server that behaves like the real ones, all in the PC:
+`tools/nettest` has two suites for `net_room`; those of `net_party` and `dos_app` are in [PARTY.md](PARTY.md#tests). They use the real code of the cartridge firmware (`PICOVERSE` = clone of it) and an IRC server that behaves like the real ones, all in the PC:
 
 ```sh
 python3 tools/nettest/test_rooms.py --seeds 24          # the C modules compiled for the PC: losses, falls, garbage, clocks

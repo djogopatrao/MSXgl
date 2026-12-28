@@ -114,6 +114,7 @@ def rooms(seed, net):
     for m, n in zip(w.m, NAMES):
         m.open("OTHER" if m is d else "ADV1", n)
     w.wait(2); check(not c.rooms(), "room from nowhere")
+    a.setname(""); check(not a.create("CASTLE", "3MIN...."), "host without a name"); a.setname("ANA")
     a.create("CASTLE", "3MIN...."); d.create("STRANGE", "........")
     w.until(lambda: c.rooms() == 1 and b.rooms() == 1, 20, "first room")
     check(c.room(0) == "CASTLE|ANA|1/3|0|3MIN....", c.room(0))

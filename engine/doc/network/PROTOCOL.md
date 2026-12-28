@@ -83,3 +83,40 @@ The short way is to keep `net_room`, `net_irc`, `net_lan` and `net_unapi` as the
 ## Changing it
 
 A change in the moves or in the snapshot of a **game** needs another game id (`CHKR1` to `CHKR2`). A change in these messages needs another prefix.
+
+# Datagrams of a real-time room
+
+Version 1. Implemented by `network/net_party.c`. UDP in the local network, binary, numbers of 2 bytes with the low one first.
+
+All the MSX open the same port: `45000 + (h & 3FFFh)`, with `h = 5381` and, for each character of the game id, `h = h * 33 + c` in 16 bits (upper and lower case are different). Answers go to the address and port that the datagram came from.
+
+| Bytes | Content |
+|---|---|
+| 0-1 | `GP` |
+| 2 | version, 1 |
+| 3 | type |
+| 4-5 | room: random, not 0. 0 in *ask* |
+| 6-7 | key of the guest: random, not 0, chosen by it in each *join*. 0 in *ask* and *room* |
+| 8 | number of the last *message* received from the other side |
+| 9... | data |
+
+| Type | From | Data |
+|---|---|---|
+| 1 ask | who lists, to all, each second | game (8) |
+| 2 room | host, to who asked; and to all each 2 s in the lobby | game (8), status (3 lobby, 4 match), players, maximum, options (8), room (12), host (10) |
+| 3 join | guest, each 0.5 s for up to 5 s | game (8), name (10) |
+| 4 refuse | host | reason: 1 full, 2 started, 3 version |
+| 5 players | host | revision, status, match, your place, maximum, places in use (bits), last message that is not for you, options (8), and a name (10) for each place |
+| 6 alive | both, after 1 s without another datagram | status, match |
+| 7 input | guest | number (2), match, up to 16 bytes |
+| 8 state | host | number (2), match, places in use (bits), places lost (bits), up to 238 bytes |
+| 9 message | both | number, place of the author, kind (0 chat, 1 game), 1 to 64 bytes (a game event may have 0) |
+| 10 bye | both, 3 times | nothing |
+
+* Texts have a fixed size and are filled with zeros. Bytes below 32 and 127 are shown as `?`.
+* The header, *ask*, *room*, *join* and *refuse* are the same in every version, so that versions can tell each other apart.
+* *Players* is the answer to *join*, and repeats when something changes, when a guest shows in *alive* that it has another status or match, and in place of *alive* in the lobby. Only a newer revision counts (`revision - last`, with sign, 8 bits).
+* *Input* and *state* count only if the number is newer than the last one (16 bits, with sign) and the match is the current one.
+* *Message*: one at a time for each peer, sent again each 12 frames until byte 8 of any datagram confirms it. The number goes from 1 and wraps at 256. A guest sends to the host. The host puts everything in one queue, gives it to its own game, and sends it to all the guests, the author too: that is the order for everybody. If the queue is full, the host does not confirm, and it comes again.
+* A guest that is silent for 3 s in the match is lost. Any datagram with its key and its address brings it back. A *join* with its name from another key takes its place.
+* 8 s without the host end the room for a guest.

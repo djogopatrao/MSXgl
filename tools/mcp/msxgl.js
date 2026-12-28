@@ -15,7 +15,7 @@ const TARGETS = {
 	DOS1: { dir: "dos", ext: "com", base: 0x0100, limit: 0x8800, ram: 0xD000 },
 };
 const FIRMWARE = "Where to get it: engine/doc/network/FIRMWARE.md";
-const TOPICS = { overview: "README.md", howto: "HOWTO.md", protocol: "PROTOCOL.md", firmware: "FIRMWARE.md" };
+const TOPICS = { overview: "README.md", howto: "HOWTO.md", protocol: "PROTOCOL.md", party: "PARTY.md", firmware: "FIRMWARE.md" };
 
 function projectDir(name) {
 	if (!/^[a-z0-9_]{1,8}$/.test(name || ""))

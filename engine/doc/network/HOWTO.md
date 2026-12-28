@@ -2,6 +2,8 @@
 
 For turn-based games with two sides. The fastest start is the template, a complete game of about 230 lines: `create_network_game` in the MCP server, or copy `tools/mcp/template`. The demo `projects/nettac` shows everything together, with menus.
 
+This is for turn-based games. For action games in the local network, and for games as MSX-DOS 2 programs, see [PARTY.md](PARTY.md).
+
 ## 1. Prepare the game
 
 Separate two things in your source:

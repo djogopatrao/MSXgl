@@ -93,6 +93,7 @@ static void Game()
 
 EXPORT int ht_start(int seed, int unapi) { g_HostUnapi = unapi; g_Net.Seed = (u16)seed; return Net_Initialize(); }
 EXPORT int ht_open(const char* game, const char* name) { return NetParty_Open((c8*)game, (c8*)name, OnParty); }
+EXPORT void ht_setname(const char* name) { NetParty_SetName((c8*)name); }
 EXPORT int ht_caps() { return g_Net.Caps; }
 EXPORT int ht_create(const char* room, const char* options) { u8 o[8]; memcpy(o, options, 8); return NetParty_Create((c8*)room, o); }
 EXPORT int ht_join(int i) { return NetParty_Join(i); }

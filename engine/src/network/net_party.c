@@ -1043,6 +1043,12 @@ bool NetParty_Open(const c8* game, const c8* name, NetParty_EventCB cb)
 }
 
 //-----------------------------------------------------------------------------
+void NetParty_SetName(const c8* name)
+{
+	Net_Copy(s_Party.Me, name, NETPARTY_NAME_SIZE);
+}
+
+//-----------------------------------------------------------------------------
 void NetParty_Close()
 {
 	if (s_Status == NETPARTY_OFF)
@@ -1055,7 +1061,7 @@ void NetParty_Close()
 //-----------------------------------------------------------------------------
 bool NetParty_Create(const c8* room, const u8* options)
 {
-	if (s_Status != NETPARTY_BROWSING)
+	if (s_Status != NETPARTY_BROWSING || !s_Party.Me[0])
 		return FALSE;
 	NetParty_Browse();
 	s_Status = NETPARTY_LOBBY;
@@ -1085,7 +1091,7 @@ void NetParty_SetOptions(const u8* options)
 //-----------------------------------------------------------------------------
 bool NetParty_Join(u8 index)
 {
-	if (s_Status != NETPARTY_BROWSING || index >= s_Party.Rooms)
+	if (s_Status != NETPARTY_BROWSING || index >= s_Party.Rooms || !s_Party.Me[0])
 		return FALSE;
 	NetParty_Room* r = &s_Party.List[index];
 	s_Party.Id = r->Id;

@@ -260,7 +260,7 @@ DOSCodeBanks = 0;
 //   The build fails if they, or something that they use, are below 8000h
 DOSHighModules = [];
 
-//-- Symbols below 8000h that DOSHighModules can use (array), because the interrupt does not reach them. For example: [ "_Mem_Copy" ]
+//-- Symbols below 8000h that DOSHighModules can use (array), because the interrupt does not reach them. For example: [ "Mem_Copy" ]
 DOSHighAllow = [];
 
 //-- Address that a MSX-DOS program must not pass, with its variables and stack (number; 0 = do not check, or D000h with dos_app)

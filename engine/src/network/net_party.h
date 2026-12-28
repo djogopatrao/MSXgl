@@ -135,6 +135,11 @@ typedef struct
 //   FALSE if the device cannot do it (see NET_CAP_PORT)
 bool NetParty_Open(const c8* game, const c8* name, NetParty_EventCB cb);
 
+// Function: NetParty_SetName
+// Change the name of the player, before <NetParty_Create> or <NetParty_Join>. <NetParty_Open> may receive "" if it is not known yet:
+// nobody enters a room without a name.
+void NetParty_SetName(const c8* name);
+
 // Function: NetParty_Close
 // Leave the room, if any, and close the network
 void NetParty_Close();

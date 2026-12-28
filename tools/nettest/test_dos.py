@@ -29,6 +29,18 @@ SYSTEM = """set r {}; foreach {a n} {0xFD9A 560 0xFFCA 5 0xFC4A 2 0xFCC1 4 0xF38
     ; append r | [expr {[debug size {VDP regs}] > 8 ? [binary encode hex [debug read_block {VDP palette} 0 32]] : {}}]""".replace("\n", " ")
 
 
+# Even at the prompt, the BIOS puts another slot in page 3 for an instant (0.3% of the time in the NMS 8245), and the hooks read as FF.
+# The slot is read in the same command as the memory: nothing runs between them
+def system(m):
+    slots = [m.tcl("expr {[debug read ioports 0xA8] >> 6}") for _ in range(9)]
+    usual = max(slots, key=slots.count)
+    for _ in range(20):
+        slot, data = m.tcl(f"{SYSTEM}; set r \"[expr {{[debug read ioports 0xA8] >> 6}}] $r\"").split(" ", 1)
+        if slot == usual:
+            return data
+    check(False, "page 3 always in another slot")
+
+
 def differences(before, after):
     text = []
     for i, (x, y) in enumerate(zip(before.split(), after.split())):
@@ -60,7 +72,7 @@ def run(t):
         m.no_date()
         screen = m.text()
         if "Retry" in screen.split("\n")[-1]:              # The shell wanted the disk before it was back
-            m.tcl('type_via_keybuf r')
+            m.tcl('type_via_keybuf r'); time.sleep(.5)      # One answer: a second one would stay in the prompt
             return False
         last = screen.split("\n")[-1].strip()                # In Japanese machines the \\ is a yen
         return last[:1] == "A" and last[-1:] == ">" and m.tcl("debug read memory 0xFCAF") in "01"
@@ -72,7 +84,7 @@ def run(t):
         until(prompt, 25, "MSX-DOS did not start")         # AUTOEXEC.BAT ran the program without arguments: it ends at once
         if "8245" in spec:                                  # One of the machines with 80 columns
             m.tcl('type_via_keybuf "mode 80\\r"'); time.sleep(2)
-        time.sleep(1); prompt(); before = m.tcl(SYSTEM)
+        time.sleep(1); prompt(); before = system(m)
         # Everything twice: what is left behind by the first may only show in the second
         for again in range(2):
             m.tcl("debug write memory 0xF975 0")
@@ -91,7 +103,7 @@ def run(t):
             check(was_set == 1 and t0 + t1 * 256 >= 60, f"timer: {result()}")
             check(quits == 1 and not bad, f"quit function: {result()}")
             check((version, info & 0x80) == VERSIONS[spec.split(":")[0]], f"BIOS: {version} {info:x}")
-            after = m.tcl(SYSTEM)
+            after = system(m)
             check(after == before, "system changed:\n" + differences(before, after))
         m.tcl('type_via_keybuf "dir /w\\r"'); until(lambda: "free" in m.text().split("dir /w")[-1].lower(), 10, "DIR")
         return True, f"{spec} {case}: {' '.join(steps)}"

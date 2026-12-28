@@ -29,7 +29,7 @@ Read `engine/doc/network/HOWTO.md` before writing any of it. The MCP server in `
 
 | Tool | Use |
 |---|---|
-| `network_guide` | the documents: `overview`, `howto`, `protocol` |
+| `network_guide` | the documents: `overview`, `howto`, `protocol`, `party` (action games, MSX-DOS 2) |
 | `find_api` | functions, events and options with their comments |
 | `create_network_game` | a new project with a small complete game |
 | `check_project` | mistakes that compile but fail with two players |
@@ -51,5 +51,7 @@ Rules:
 * Do not write a server address in the game: use `NETIRC_DEFAULT_SERVER` as the default of an option of the player.
 * Tell the players when a game can be watched.
 * Never test against a public IRC server with loops or many connections: `tools/nettest` has its own server.
-* Rooms are for turn-based games. Do not use them for action games: that room is pending.
+* `NetRoom_*` is for turn-based games. Action games use `NetParty_*`, only in the local network and with a UNAPI: read `engine/doc/network/PARTY.md`.
+* Under MSX-DOS, what the timer interrupt uses goes in `DOSHighModules`: see the same document.
+* A change in `net_party.c` needs `test_party.py` and `test_netparty.py`; in `dos_app.c`, `crt0_dos.asm` or `dos_layout.js`, `test_dos.py`.
 * A change in `net_room.c`, `net_irc.c`, `net_lan.c` or the drivers needs both suites of `tools/nettest`, and `PROTOCOL.md` up to date.
