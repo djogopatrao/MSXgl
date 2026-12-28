@@ -75,6 +75,11 @@
 	#endif
 #endif // (MSX_VERSION == MSX_1)
 
+// Program for MSX1 and other machines
+#if ((MSX_VERSION & MSX_1) && (MSX_VERSION != MSX_1) && (VDP_VRAM_ADDR == VDP_VRAM_ADDR_17))
+	#warning With VDP_VRAM_ADDR_17 the table functions write R#10 and R#11, which are R#2 and R#3 on a MSX1. Use VDP_VRAM_ADDR_14 if the program runs there
+#endif
+
 // Check PRINT_USE_BITMAP dependency
 #if (!PRINT_USE_BITMAP)
 	#if (PRINT_USE_VRAM)

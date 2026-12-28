@@ -16,6 +16,11 @@
 	#define TEXTINPUT_MAX			64
 #endif
 
+// TextInput_Draw(), which needs the module print. If FALSE, the program draws the text of TextInput_Get()
+#ifndef TEXTINPUT_USE_PRINT
+	#define TEXTINPUT_USE_PRINT		TRUE
+#endif
+
 // Keys, as given by the BIOS
 #define TEXTINPUT_KEY_BACKSPACE		8
 #define TEXTINPUT_KEY_TAB			9
@@ -53,7 +58,9 @@ void TextInput_Begin(u8 x, u8 y, u8 width, u8 max, const c8* text);
 bool TextInput_Handle(u8 key);
 
 // Function: TextInput_Draw
+#if (TEXTINPUT_USE_PRINT)
 void TextInput_Draw();
+#endif
 
 // Function: TextInput_Get
 // Get the text

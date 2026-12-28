@@ -105,7 +105,7 @@ class World:
             if m.zero is None:
                 m.zero = (self.t - ms) * 1000 - m.l.fw_agora()
             if (left := self.t * 1000 - m.zero - m.l.fw_agora()) > 0:
-                m.l.ht_step(left)
+                m.l.ht_step(int(left))
             self.udp_out(m)
         ready = sorted((p for p in self.air if p[0] <= self.t), key=lambda p: p[0])
         self.air = [p for p in self.air if p[0] > self.t]

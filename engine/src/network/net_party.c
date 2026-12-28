@@ -16,7 +16,7 @@
 	#error "Bad NETPARTY_* value in msxgl_config.h"
 #endif
 
-#define VERSION				1
+#define PARTY_VERSION				1
 #define NOBODY				0xFF
 
 // Datagrams. The header, ASK, ROOM, JOIN and REFUSE are the same in every version
@@ -89,6 +89,7 @@ static struct
 	u8  Rooms;
 	u8  Busy;							// Frames in a row with something to receive
 	u8  Row;							// Inputs and states sent in a row
+	u8  Turn;							// Last guest that had a state: the next one goes first
 	u8  Next;							// Number of my next message
 	u8  DataSize;
 	bool AskerDue;
@@ -118,12 +119,35 @@ static u8 s_Status = NETPARTY_OFF;
 static void NetParty_Tell(u8 event, u8 slot) { s_Party.Event(event, slot, g_NetNoText, 0); }
 
 //-----------------------------------------------------------------------------
+// Returns the end of the copy
+#if defined(__SDCC)
+static u8* NetParty_AddBytes(u8* end, const u8* src, u8 size) __NAKED
+{
+	end;	// HL
+	src;	// DE
+	size;	// SP+2
+__asm
+	pop		bc							// Return address
+	dec		sp
+	pop		af							// A = size
+	push	bc
+	ex		de, hl
+	or		a, a
+	ret		z							// DE = end
+	ld		c, a
+	ld		b, #0
+	ldir
+	ret
+__endasm;
+}
+#else // PC tests
 static u8* NetParty_AddBytes(u8* end, const u8* src, u8 size)
 {
 	while (size--)
 		*end++ = *src++;
 	return end;
 }
+#endif
 
 //-----------------------------------------------------------------------------
 // A text in a field of fixed size, filled with zeros
@@ -184,7 +208,7 @@ static u8* NetParty_Begin(u8* out, u8 type, u16 key, u8 confirm)
 {
 	out[0] = 'G';
 	out[1] = 'P';
-	out[2] = VERSION;
+	out[2] = PARTY_VERSION;
 	out[3] = type;
 	out[4] = (u8)s_Party.Id;
 	out[5] = (u8)(s_Party.Id >> 8);
@@ -347,13 +371,18 @@ static void NetParty_SendNext()
 		if (!others)
 		{
 			if (s_Status == NETPARTY_MATCH)
-				for (p = s_Party.Peers, bits = peers; bits; bits >>= 1, ++p)
-					if ((bits & 1) && p->DataDue)
+				for (bits = 0; bits < NETPARTY_PLAYERS; ++bits)
+				{
+					if (++s_Party.Turn >= NETPARTY_PLAYERS)
+						s_Party.Turn = 0;
+					p = &s_Party.Peers[s_Party.Turn];
+					if ((peers & BIT(s_Party.Turn)) && p->DataDue)
 					{
 						NetParty_PutData(p);
 						s_Party.Row++;
 						return;
 					}
+				}
 		}
 		else
 		{
@@ -554,7 +583,7 @@ static void NetParty_OnRoom(const Net_Address* from, u16 id, u8 version, const u
 		return;
 	data += GAME;
 	u8 refusal = NETPARTY_REASON_NONE;
-	if (version != VERSION || data[2] != NETPARTY_PLAYERS)
+	if (version != PARTY_VERSION || data[2] != NETPARTY_PLAYERS)
 		refusal = NETPARTY_REASON_VERSION;
 	else if (data[0] == NETPARTY_MATCH)
 		refusal = NETPARTY_REASON_STARTED;
@@ -599,7 +628,7 @@ static void NetParty_OnJoin(const Net_Address* from, u16 key, u8 version, const 
 {
 	if (size < GAME + NAME || !key || !NetParty_IsGame(data))
 		return;
-	if (version != VERSION)
+	if (version != PARTY_VERSION)
 	{
 		NetParty_PutRefuse(from, key, NETPARTY_REASON_VERSION);
 		return;
@@ -850,7 +879,7 @@ static void NetParty_Packet(const Net_Address* from, u8 size)
 			NetParty_End(NETPARTY_EVENT_REFUSED, data[0]);
 		return;
 	}
-	if (version != VERSION || (s_Status == NETPARTY_JOINING && type != TYPE_PLAYERS))
+	if (version != PARTY_VERSION || (s_Status == NETPARTY_JOINING && type != TYPE_PLAYERS))
 		return;
 	p->Heard = s_Party.Tick;
 	if (type == TYPE_BYE)
@@ -1008,7 +1037,7 @@ bool NetParty_Open(const c8* game, const c8* name, NetParty_EventCB cb)
 	if (!Net_Port_Open(s_Party.Port))
 		return FALSE;
 	s_Party.Tick = NET_TICKS();
-	s_Party.Busy = s_Party.Row = 0;
+	s_Party.Busy = s_Party.Row = s_Party.Turn = 0;
 	NetParty_Browse();
 	return TRUE;
 }

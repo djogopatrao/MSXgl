@@ -6,7 +6,9 @@
 //  Text typed by the player, without stopping the game
 //─────────────────────────────────────────────────────────────────────────────
 #include "game/text_input.h"
-#include "print.h"
+#if (TEXTINPUT_USE_PRINT)
+	#include "print.h"
+#endif
 
 #define PUTPNT				(*(volatile u16*)0xF3F8)
 #define GETPNT				(*(volatile u16*)0xF3FA)
@@ -67,11 +69,14 @@ bool TextInput_Handle(u8 key)
 	else
 		return FALSE;
 	s_Input.Text[s_Input.Size] = 0;
+	#if (TEXTINPUT_USE_PRINT)
 	TextInput_Draw();
+	#endif
 	return TRUE;
 }
 
 //-----------------------------------------------------------------------------
+#if (TEXTINPUT_USE_PRINT)
 void TextInput_Draw()
 {
 	c8 row[33];
@@ -86,6 +91,7 @@ void TextInput_Draw()
 	row[n] = 0;
 	Print_DrawTextAt(s_Input.X, s_Input.Y, row);
 }
+#endif
 
 //-----------------------------------------------------------------------------
 const c8* TextInput_Get() { return s_Input.Text; }
