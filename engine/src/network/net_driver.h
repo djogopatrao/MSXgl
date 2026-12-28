@@ -51,6 +51,11 @@ u8   Unapi_TCP_GetState();
 u8   Unapi_TCP_Receive();					// To g_NetBuffer
 void Unapi_TCP_Send(const c8* data, u16 size);
 void Unapi_TCP_Close();
+#if (NET_USE_PORT)
+bool Unapi_Port_Open(u16 port);
+u8   Unapi_Port_Receive(Net_Address* from);
+bool Unapi_Port_Send(const Net_Address* to, const u8* data, u8 size);
+#endif
 extern u8 g_UnapiIP[4];
 
 #endif

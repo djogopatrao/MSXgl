@@ -1,0 +1,32 @@
+<?xml version="1.0" ?>
+<!DOCTYPE msxconfig SYSTEM 'msxconfig2.dtd'>
+<msxconfig>
+  <info>
+    <name>Nextor with memory</name>
+    <manufacturer>Konamiman</manufacturer>
+    <code/>
+    <release_year>2021</release_year>
+    <description>Sunrise IDE with Nextor 2.1.1 and a memory mapper of 256 KB in one slot, for the tests of nettest: DOS 2 on an MSX1.</description>
+    <type>external hard disk</type>
+  </info>
+  <devices>
+    <primary slot="any">
+      <secondary slot="0">
+        <SunriseIDE id="Sunrise IDE">
+          <mem base="0x0000" size="0x10000"/>
+          <rom>
+            <filename>Nextor-2.1.1.SunriseIDE.ROM</filename>
+            <sha1>dca824d7b0ddf25c6e87a8098e97ab7489725f57</sha1>
+          </rom>
+          <master><type>IDEHD</type><filename>hd_master.dsk</filename><size>16</size></master>
+        </SunriseIDE>
+      </secondary>
+      <secondary slot="1">
+        <MemoryMapper id="256kB Memory Mapper">
+          <mem base="0x0000" size="0x10000"/>
+          <size>256</size>
+        </MemoryMapper>
+      </secondary>
+    </primary>
+  </devices>
+</msxconfig>

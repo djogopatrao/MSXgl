@@ -36,7 +36,9 @@ dos2
 
 /projects/*
 !/projects/nettac
+!/projects/netbench
 /projects/nettac/emul
+/projects/netbench/emul
 !/projects/samples
 !/projects/targets
 !/projects/template

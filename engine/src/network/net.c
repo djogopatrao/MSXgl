@@ -54,7 +54,11 @@ u8 Net_Initialize()
 	if (Unapi_Detect())
 	{
 		g_Net.Backend = NET_BACKEND_UNAPI;
+		#if (NET_USE_PORT)
+		g_Net.Caps = NET_CAP_TCP | NET_CAP_IP | NET_CAP_PORT;
+		#else
 		g_Net.Caps = NET_CAP_TCP | NET_CAP_IP;
+		#endif
 	}
 	#endif
 	return g_Net.Backend;
@@ -191,6 +195,77 @@ u8 Net_UDP_Receive()
 	}
 	UNAPI(return Unapi_UDP_Receive();)
 }
+
+#if (NET_USE_PORT)
+//=============================================================================
+// PORT
+//=============================================================================
+// The firmware of the PicoVerse 2350 only listens to one address: without NET_CAP_PORT everything here fails
+
+u8 g_NetPortCalls = 0;
+
+//-----------------------------------------------------------------------------
+bool Net_Port_Open(u16 port)
+{
+	port;
+	g_NetPortCalls = 0;
+	if (!Net_HasCaps(NET_CAP_PORT))
+		return FALSE;
+	UNAPI(return Unapi_Port_Open(port);)
+}
+
+//-----------------------------------------------------------------------------
+void Net_Port_Close()
+{
+	if (Net_HasCaps(NET_CAP_PORT))
+	{
+		UNAPI(Unapi_UDP_Close();)
+	}
+}
+
+//-----------------------------------------------------------------------------
+bool Net_Port_IsReady()
+{
+	if (!Net_HasCaps(NET_CAP_PORT))
+		return FALSE;
+	UNAPI(return Unapi_UDP_IsReady();)
+}
+
+//-----------------------------------------------------------------------------
+u8 Net_Port_Receive(Net_Address* from)
+{
+	from;
+	if (!Net_HasCaps(NET_CAP_PORT))
+		return 0;
+	UNAPI(return Unapi_Port_Receive(from);)
+}
+
+//-----------------------------------------------------------------------------
+bool Net_Port_Send(const Net_Address* to, const u8* data, u8 size)
+{
+	to; data; size;
+	if (!Net_HasCaps(NET_CAP_PORT))
+		return FALSE;
+	UNAPI(return Unapi_Port_Send(to, data, size);)
+}
+
+//-----------------------------------------------------------------------------
+void Net_Port_SetBroadcast(Net_Address* address, u16 port)
+{
+	for (u8 i = 0; i < 4; ++i)
+		address->IP[i] = 255;
+	address->Port = port;
+}
+
+//-----------------------------------------------------------------------------
+bool Net_Port_IsSame(const Net_Address* a, const Net_Address* b)
+{
+	for (u8 i = 0; i < 4; ++i)
+		if (a->IP[i] != b->IP[i])
+			return FALSE;
+	return a->Port == b->Port;
+}
+#endif // NET_USE_PORT
 
 //=============================================================================
 // TEXT

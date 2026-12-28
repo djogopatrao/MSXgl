@@ -30,6 +30,34 @@ TCL = r'''
 set s [socket 127.0.0.1 @PORT@]
 fconfigure $s -translation binary -buffering none
 proc ask {l} { puts -nonewline $::s "$l\n"; gets $::s r; return $r }
+# The WiFi module of the SM-X: port 6 = command of the UART, data; port 7 = request, state. Only whole
+# requests go to Python. DELAY: -1 = it answers at once; a number of ms = the bytes also take their time in
+# the UART (859372 bps) and the module takes that long to answer. Without quick receive: the MSX asks the state
+# before each byte.
+set request {}; set answer {}; set times {}; set sent 0.0
+set byte [expr {10.0 / 859372}]
+proc module_write {data v} {
+    global request answer times sent byte
+    if {!$data} { if {$v == 20} { set request {}; set answer {}; set times {} }; return }
+    set now [machine_info time]
+    set sent [expr {($sent > $now ? $sent : $now) + $byte}]
+    lappend request $v
+    set f [lindex $request 0]
+    if {$f > 29 && $f != 206} { set request {}; return }          ;# letters, during the boot: no answer
+    if {[llength $request] < 3 || [llength $request] != 3 + 256 * [lindex $request 1] + [lindex $request 2]} return
+    set r [ask "c 0 $now [join $request ,]"]
+    set request {}
+    set t [expr {@DELAY@ < 0 ? 0 : $sent + @DELAY@ / 1000.0}]
+    foreach b $r { set t [expr {$t + (@DELAY@ < 0 ? 0 : $byte)}]; lappend answer $b; lappend times $t }
+}
+proc module_read {data} {
+    global answer times
+    if {!$data} { return [expr {[llength $answer] && [lindex $times 0] <= [machine_info time]}] }
+    if {![llength $answer]} { return 255 }
+    set b [lindex $answer 0]
+    set answer [lrange $answer 1 end]; set times [lrange $times 1 end]
+    return $b
+}
 @IO@
 proc order {} {
     set l [ask "o 0 [machine_info time]"]
@@ -45,37 +73,23 @@ SYSTEM = "list [w 0xF349] [w 0xFC4A] [w 0xFD9F] [w 0xFDA1]"      # HIMSAV, HIMEM
 
 
 class Module:
-    """The WiFi module of the SM-X: port 6 = command of the UART, data; port 7 = request, state."""
+    """The WiFi module of the SM-X, without its UART (see module_write above)."""
     def __init__(self, lib):
-        self.l, self.request, self.answer = lib, b"", bytearray()
+        self.l = lib
         lib.fw_pedir(b"", 0, None)
 
-    def read(self, data):
-        if not data:
-            return 1 if self.answer else 0
-        return self.answer.pop(0) if self.answer else 0xFF
-
-    def write(self, data, v):
-        if not data:
-            if v == 20:
-                self.answer.clear()
-                self.request = b""
-            return
-        self.request += bytes([v])
-        p = self.request
-        if p[0] > 29 and p[0] != 206:                       # letters, during the boot: no answer
-            self.request = b""
-        elif len(p) >= 3 and len(p) == 3 + p[1] * 256 + p[2]:
-            r = ctypes.create_string_buffer(700)
-            n = self.l.fw_pedir(p, len(p), r)
-            self.answer += r.raw[:n]
-            self.request = b""
+    def command(self, request):
+        r = ctypes.create_string_buffer(700)
+        n = self.l.fw_pedir(request, len(request), r)
+        return " ".join(map(str, r.raw[:n]))
 
 
 class Emulated(base.Msx):
     emulated = True
 
-    def boot(self, w, machine, kind, folder, args):
+    def boot(self, w, machine, kind, *rest):
+        *extensions, folder, args = rest
+        self.folder = folder
         self.w, self.kind, self.time = w, kind, 0.0
         self.orders, self.answers = [], []
         self.pico = kind == "pico"
@@ -83,7 +97,8 @@ class Emulated(base.Msx):
         server = socket.create_server(("127.0.0.1", 0))
         d = folder / kind
         (d / "home").mkdir(parents=True)
-        point = lambda a, reg, q, cond="": f'debug set_bp {a} {{{cond}}} {{ {reg} [ask "r {q} [machine_info time]"] }}\n'
+        read = lambda q: f"[module_read {q}]" if self.module else f'[ask "r {q} [machine_info time]"]'
+        point = lambda a, reg, q, cond="": f'debug set_bp {a} {{{cond}}} {{ {reg} {read(q)} }}\n'
         io = ""
         rom = OUT / ROMS[args.rom][0] / "nettac.rom"
         after = lambda data, at, *codes: [at + i + 2 for i in range(len(data) - 1) if data[i:i + 2] in codes]
@@ -101,27 +116,52 @@ class Emulated(base.Msx):
         else:
             ports = ()
         for q, port in enumerate(ports):
-            io += f'debug set_watchpoint write_io {port} {{}} {{ ask "w {q} [machine_info time] $::wp_last_value" }}\n'
+            io += f'debug set_watchpoint write_io {port} {{}} ' + ("{ module_write %d $::wp_last_value }" % q if self.module else
+                                                               '{ ask "w %d [machine_info time] $::wp_last_value" }' % q) + "\n"
         if kind.startswith("dos"):
             (d / "disk").mkdir()
+            nextor = "nextor_ram" in extensions                 # DOS 2 for an MSX1
             for a in ("MSXDOS.SYS", "COMMAND.COM") if kind == "dos1" else ("MSXDOS2.SYS", "COMMAND2.COM"):
                 shutil.copy(args.dos / a, d / "disk")
-            shutil.copy(OUT / "dos/nettac.com", d / "disk/NETTAC.COM")
-            (d / "disk/AUTOEXEC.BAT").write_text("NETTAC\r\n")
-            media = ["-carta", str(args.bios), "-romtype", "0x4000", "-diska", str(d / "disk")]
+            program = getattr(args, "program", None) or OUT / "dos/nettac.com"
+            shutil.copy(program, d / "disk" / program.name.upper())
+            (d / "disk/AUTOEXEC.BAT").write_text(program.stem.upper() + getattr(args, "redirect", "") + "\r\n")
+            media = ["-carta", str(args.bios), "-romtype", "0x4000"]
+            (d / "home/share/extensions").mkdir(parents=True)
+            for x in base.HERE.glob("*.xml"):
+                shutil.copy(x, d / "home/share/extensions")
+            for e in extensions:                                # msxdos2_ram: DOS 2 for a machine without it
+                media += ["-extb", e]
+            if nextor:                                          # its files go in a partition of a hard disk
+                (d / "hd.tcl").write_text(f"""diskmanipulator create {{{d}/hd.dsk}} -nextor 8m 1m
+                    hda {{{d}/hd.dsk}}; diskmanipulator import hda1 {{*}}[glob {{{d}/disk/*}}]; exit""")
+            media += ["-hda", str(d / "hd.dsk")] if nextor else ["-diska", str(d / "disk")]
         else:
             media = ["-carta", str(rom), "-romtype", "Yamanooto" if self.pico else ROMS[args.rom][1]]   # as the firmware maps it
             if kind == "unapi":
                 media += ["-cartb", str(args.bios), "-romtype", "0x4000"]
-        (d / "r.tcl").write_text(TCL.replace("@IO@", io).replace("@PORT@", str(server.getsockname()[1])))
+        (d / "r.tcl").write_text(TCL.replace("@IO@", io).replace("@DELAY@", str(getattr(args, "delay", -1))).replace("@PORT@", str(server.getsockname()[1])))
         env = dict(os.environ, SDL_VIDEODRIVER="offscreen", SDL_AUDIODRIVER="dummy", OPENMSX_HOME=str(d / "home"))
-        env.setdefault("OPENMSX_USER_DATA", str(Path.home() / ".openMSX/share"))
+        data = env.pop("OPENMSX_USER_DATA", str(Path.home() / ".openMSX/share"))
+        # The extension of the tests is in a folder of the tests, and the ROMs stay where they are
+        env.update({"OPENMSX_SYSTEM_DATA": data} if extensions else {"OPENMSX_USER_DATA": data})
+        if "-hda" in media:
+            subprocess.run(["openmsx", "-machine", machine, "-extb", "nextor_ram", "-script", str(d / "hd.tcl")], env=env, check=True, timeout=20,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.p = subprocess.Popen(["openmsx", "-machine", machine, *media, "-script", str(d / "r.tcl")], env=env,
                                   stdout=open(d / "log", "w"), stderr=subprocess.STDOUT)
-        server.settimeout(20)
-        self.c, _ = server.accept()
+        server.settimeout(.5)
+        end = time.time() + 20
+        while True:
+            try:
+                self.c, _ = server.accept()
+                self.c.settimeout(None)
+                break
+            except TimeoutError:
+                check(self.p.poll() is None and time.time() < end, "openMSX did not start: " + (d / "log").read_text()[-800:])
         server.close()
-        threading.Thread(target=self.serve, daemon=True).start()
+        self.thread = threading.Thread(target=self.serve, daemon=True)
+        self.thread.start()
 
     def serve(self):
         for line in self.c.makefile("rb"):
@@ -135,10 +175,10 @@ class Emulated(base.Msx):
                     self.l.fw_passo(max(us, 40) + 39)
                     if q == "o":
                         r = self.orders.pop(0) if self.orders else ""
-                    elif self.pico:
-                        r = str(self.l.fw_ler(int(data))) if q == "r" else self.l.fw_escrever(int(data), int(v[0])) and "" or ""
+                    elif q == "c":
+                        r = self.module.command(bytes(map(int, v[0].split(","))))
                     else:
-                        r = str(self.module.read(int(data))) if q == "r" else self.module.write(int(data), int(v[0])) or ""
+                        r = str(self.l.fw_ler(int(data))) if q == "r" else self.l.fw_escrever(int(data), int(v[0])) and "" or ""
             try:
                 self.c.sendall((r + "\n").encode())
             except OSError:
@@ -152,6 +192,17 @@ class Emulated(base.Msx):
             check(time.time() < end, f"{self.kind} stopped answering")
             time.sleep(.01)
         return self.answers[n]
+
+    def text(self):
+        """The screen of MSX-DOS, in lines."""
+        t = self.tcl('set r {}; foreach l [split [get_screen] "\\n"] { append r $l {|} }; set r')
+        return "\n".join(x.rstrip() for x in t.split("|") if x.strip())
+
+    def no_date(self):
+        """An MSX without a clock asks the date before it runs AUTOEXEC.BAT."""
+        if "enter date" in self.tcl("get_screen").lower() and time.time() - self.__dict__.get("asked", 0) > 1:
+            self.asked = time.time()
+            self.tcl('type_via_keybuf "\\r"')         # DOS forgets what is typed before its question
 
     def screen(self):
         d = bytes.fromhex(self.tcl("screen"))

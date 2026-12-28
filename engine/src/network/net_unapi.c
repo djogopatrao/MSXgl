@@ -396,6 +396,81 @@ u8 Unapi_UDP_Receive()
 	return (u8)size;
 }
 
+#if (NET_USE_PORT)
+
+//-----------------------------------------------------------------------------
+bool Unapi_Port_Open(u16 port)
+{
+	// Without my address I cannot tell my own broadcasts. It is missing if the WiFi was off in Unapi_Detect()
+	if (!(g_UnapiIP[0] | g_UnapiIP[3]))
+		Unapi_Detect();
+	return Unapi_UDP_Open(port);
+}
+
+//-----------------------------------------------------------------------------
+// Several calls each tick, limited by Net_Port_BeginStep()
+u8 Unapi_Port_Receive(Net_Address* from)
+{
+	if (!s_UDPWanted)
+		return 0;
+	if (!s_UDP)
+	{
+		// Lost, or no network yet: here it may block, but there is no match without a port
+		if ((u16)(NET_TICKS() - s_CheckTime) >= NET_SECONDS(2))
+		{
+			if (Unapi_GetStatus() == NET_STATUS_ONLINE)
+				Unapi_UDP_TryOpen();
+			s_CheckTime = NET_TICKS();
+		}
+		return 0;
+	}
+	while (g_NetPortCalls)
+	{
+		g_NetPortCalls--;
+		g_UnapiBC = (u16)s_UDP << 8;
+		SET_HL(g_NetBuffer);
+		g_UnapiDE = NET_PACKET_MAX;
+		u8 err = Unapi_Call(FN_UDP_RCV);
+		if (err)
+		{
+			g_NetPortCalls = 0;						// Nothing else in this step
+			if (err != ERR_NO_DATA)
+			{
+				s_UDP = 0;
+				s_CheckTime = NET_TICKS();
+			}
+			return 0;
+		}
+		u16 size = g_UnapiBC;
+		if (!size || size > NET_PACKET_MAX)
+			continue;
+		from->IP[0] = (u8)g_UnapiHL;
+		from->IP[1] = (u8)(g_UnapiHL >> 8);
+		from->IP[2] = (u8)g_UnapiDE;
+		from->IP[3] = (u8)(g_UnapiDE >> 8);
+		from->Port = g_UnapiIX;
+		if (from->IP[3] == g_UnapiIP[3] && from->IP[2] == g_UnapiIP[2] && from->IP[1] == g_UnapiIP[1] && from->IP[0] == g_UnapiIP[0])
+			continue;								// My own broadcast
+		g_NetBuffer[size] = 0;
+		return (u8)size;
+	}
+	return 0;
+}
+
+//-----------------------------------------------------------------------------
+bool Unapi_Port_Send(const Net_Address* to, const u8* data, u8 size)
+{
+	if (!s_UDP)
+		return FALSE;
+	for (u8 i = 0; i < 4; ++i)
+		s_Peer.IP[i] = to->IP[i];
+	s_Peer.Port = to->Port;
+	Unapi_UDP_Send(data, size);
+	return s_UDP != 0;
+}
+
+#endif // NET_USE_PORT
+
 //=============================================================================
 // TCP
 //=============================================================================

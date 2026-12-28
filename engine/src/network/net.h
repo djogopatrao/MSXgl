@@ -25,6 +25,10 @@
 #ifndef NET_USE_UNAPI
 	#define NET_USE_UNAPI			TRUE
 #endif
+// Build the functions Net_Port_*: datagrams from and to several computers. Needed by network/net_party
+#ifndef NET_USE_PORT
+	#define NET_USE_PORT			FALSE
+#endif
 
 //=============================================================================
 // DEFINES
@@ -53,6 +57,7 @@ enum NET_STATUS
 #define NET_CAP_IRC					0x02	// The device runs the IRC client by itself
 #define NET_CAP_TCP					0x04	// TCP connections driven by the MSX
 #define NET_CAP_IP					0x08	// Net_GetLocalIP() is available
+#define NET_CAP_PORT				0x10	// Net_Port_*: datagrams from and to several computers
 
 // Longest datagram or IRC message, in bytes
 #define NET_PACKET_MAX				255
@@ -145,6 +150,74 @@ void Net_UDP_Send(const u8* data, u8 size);
 // Return:
 //   Size of the datagram; 0 if there is none
 u8 Net_UDP_Receive();
+
+#if (NET_USE_PORT)
+//-----------------------------------------------------------------------------
+// Group: Port
+// A UDP port that talks to several computers of the local network at the same time. Needs NET_CAP_PORT
+// (and NET_USE_PORT in msxgl_config.h). It uses the same connection as Net_UDP_*: use one or the other.
+//
+// Every function below makes calls to the network device, and each one takes from about 1 to 5 ms
+// (see engine/doc/network/PARTY.md). Two cases take much longer:
+//   - Net_Port_Open() may turn the radio on: up to 10 s. Call it in a menu, never during a match;
+//   - a device that stops answering (switched off, or reset) blocks any call for 3 to 12 s. The port
+//     is then lost, and Net_Port_Receive() tries to open it again every 2 s, which may block again.
+
+// Address of a computer
+typedef struct
+{
+	u8  IP[4];
+	u16 Port;
+} Net_Address;
+
+// Calls that Net_Port_Receive() can still make. See <Net_Port_BeginStep>
+extern u8 g_NetPortCalls;
+
+// Function: Net_Port_Open
+// Receive the datagrams that anybody sends to a port. May block for up to 10 s.
+//
+// Return:
+//   FALSE if the device cannot do it, or has no free connection. TRUE without a network: the port opens when there is one
+bool Net_Port_Open(u16 port);
+
+// Function: Net_Port_Close
+void Net_Port_Close();
+
+// Function: Net_Port_IsReady
+// The port is open and the network is up
+bool Net_Port_IsReady();
+
+// Function: Net_Port_BeginStep
+// Limit the time spent in <Net_Port_Receive>: it makes up to this number of calls to the device until the
+// next BeginStep. To be called once for each step of the game. Without it nothing is received.
+inline void Net_Port_BeginStep(u8 calls) { g_NetPortCalls = calls; }
+
+// Function: Net_Port_Receive
+// Get the next waiting datagram in <g_NetBuffer>. Never waits. The broadcasts of this MSX are discarded.
+// To drain what is waiting: Net_Port_BeginStep(4); while ((size = Net_Port_Receive(&from))) { ... }
+//
+// Parameters:
+//   from - Address of who sent it
+//
+// Return:
+//   Size of the datagram; 0 if there is none, or if the step has no more calls
+u8 Net_Port_Receive(Net_Address* from);
+
+// Function: Net_Port_Send
+// Send a datagram to an address. It is not an error if nobody is there.
+//
+// Return:
+//   FALSE if it could not be sent
+bool Net_Port_Send(const Net_Address* to, const u8* data, u8 size);
+
+// Function: Net_Port_SetBroadcast
+// Fill an address with everybody in the local network
+void Net_Port_SetBroadcast(Net_Address* address, u16 port);
+
+// Function: Net_Port_IsSame
+// Compare two addresses
+bool Net_Port_IsSame(const Net_Address* a, const Net_Address* b);
+#endif
 
 //-----------------------------------------------------------------------------
 // Group: Text
