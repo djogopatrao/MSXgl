@@ -76,7 +76,11 @@ inline void BIOS_SetKeyClick(bool enable) { g_CLIKSW = enable; }
 // - MSXVER_2 (1) for MSX2.
 // - MSXVER_2P (2) for MSX2+.
 // - MSXVER_TR (3) for MSX turbo R.
-inline u8 BIOS_GetMSXVersion() { return g_MSXVER; }
+#if (TARGET_TYPE == TYPE_DOS)
+	inline u8 BIOS_GetMSXVersion() { return Sys_GetMSXVersion(); }
+#else
+	inline u8 BIOS_GetMSXVersion() { return g_MSXVER; }
+#endif
 
 //#############################################################################
 //  █▀▄▀█ ▄▀█ █ █▄ █ ▄▄ █▀█ █▀█ █▀▄▀█

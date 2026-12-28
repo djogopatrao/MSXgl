@@ -52,6 +52,29 @@ _g_AppSignature::
 crt0_init:
 	call	SETRAM
 
+	.if DOS_APP
+	;* Does the program, with its variables and stack, fit in the memory of this machine?
+	;  The entry of the timer interrupt also needs the top of the memory to be in page 3
+	ld		hl, (0x0006)
+	ld		de, #s__HEAP+DOS_STACK
+	or		a, a
+	sbc		hl, de
+	jr		c, crt0_no_memory
+	ld		a, (0x0007)
+	cp		#0xC2
+	jr		nc, crt0_memory
+crt0_no_memory:
+	ld		de, #crt0_memory_text
+	ld		c, #0x09
+	call	BDOS
+	ld		c, #DOS_TERM0
+	jp		BDOS
+crt0_memory_text:
+	.ascii	"Not enough memory"
+	.db		13, 10, '$'
+crt0_memory:
+	.endif
+
 	di
 	; Set stack address at the top of free memory
 	; ld		sp, (DOS_TPA)
@@ -79,6 +102,14 @@ crt0_skip_clear:
 	ld		hl, #s__HEAP				; _g_HeapStartAddress lives in _DATA
 	ld		(_g_HeapStartAddress), hl
 	INIT_GLOBALS
+
+	.if DOS_APP
+	.globl	_DosApp_Cleanup
+	ld		hl, #-32
+	add		hl, sp
+	ld		sp, hl
+	ld		(_g_DosAppEntry), hl
+	.endif
 
 	.if DOS_ISR
 		ld		a, #0xC3				; JP
@@ -195,6 +226,11 @@ crt0_skip_clear:
 	.endif
 
 	; Exit program and return value from register A
+	.if DOS_APP
+	push	af
+	call	_DosApp_Cleanup
+	pop		af
+	.endif
 	ld		b, a
 	ld		c, #DOS_TERM
 	call	BDOS					; Try the DOS-2 termination function (_TERM)
@@ -208,10 +244,16 @@ crt0_skip_clear:
 	.area   _GSINIT
 	.area   _GSFINAL
 _g_LastAddr::
+	.area	_HIGH						; Modules of DOSHighModules, at 8000h or above: code...
+	.area	_HIGH_RO					; ...and constants
 
 	.area	_DATA
 _g_HeapStartAddress::
 	.ds		2						; set to s__HEAP by crt0_init (no bytes in the image)
+	.if DOS_APP
+_g_DosAppEntry::
+	.ds		2
+	.endif
 
 ;------------------------------------------------------------------------------
 ; Ordering of segments for the linker

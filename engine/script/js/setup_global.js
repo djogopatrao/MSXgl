@@ -365,6 +365,18 @@ global.LinkOpt = "";
 //-- Number of 16 KB code banks in page 1 for MSX-DOS 2 programs (number; 0 = none). See dos_bank.h
 global.DOSCodeBanks = 0;
 
+//-- Modules of a MSX-DOS program whose code and constants must be at 8000h or above (array). See default_config.js
+global.DOSHighModules = [];
+
+//-- Symbols below 8000h that DOSHighModules can use (array)
+global.DOSHighAllow = [];
+
+//-- Address that a MSX-DOS program must not pass, with its variables and stack (number; 0 = do not check, or D000h with dos_app)
+global.DOSMemoryLimit = 0;
+
+//-- Memory for the stack in that check (number)
+global.DOSStackSize = 0x0200;
+
 //-- Automatic increment of build version in a header file (boolean)
 global.BuildVersion = false;
 

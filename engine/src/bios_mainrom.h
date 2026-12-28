@@ -92,7 +92,7 @@ typedef struct BasicROMVersion
 	// 0 = yen (Japan), pound (U.K.);
 	// 1 = dollar (U.S.A.).
 } BasicROMVersion;
-const BasicROMVersion __at(R_BASRVN) g_ROMVersion;
+const BasicROMVersion __at(R_BASRVN) g_ROMVersion; // Not in a MSX-DOS program: see Sys_GetBIOSInfo()
 
 #define R_MSXVER		0x002D // MSX version number
 #define MSXVER_1		0 // MSX1
@@ -101,7 +101,7 @@ const BasicROMVersion __at(R_BASRVN) g_ROMVersion;
 #define MSXVER_TR		3 // MSX turbo R
 #define MSXVER_2PP		4 // MSX2++
 #define MSXVER_TRP		5 // MSX turbo R+
-const u8 __at(R_MSXVER) g_MSXVER;
+const u8 __at(R_MSXVER) g_MSXVER; // Not in a MSX-DOS program: see Sys_GetMSXVersion()
 
 #define R_MSXMID	0x002E // Bit 0: if 1 then MSX-MIDI is present internally (MSX turbo R only)
 const u8 __at(R_MSXMID) g_MSXMID;

@@ -166,23 +166,24 @@ inline u8 Sys_GetMSXVersion() { return g_VersionMSX; }
 
 #elif (TARGET_TYPE == TYPE_DOS)
 
+// Function: Sys_ReadBIOS
+// Read a byte of the Main-ROM. Under MSX-DOS page 0 is RAM: g_ROMVersion, g_BASRVN and g_MSXVER do not have the values of
+// the BIOS there. Enables the interrupts.
+//
+// Parameters:
+//   addr - Address, for example R_BASRVN or R_MSXVER
 #if (DOS_USE_BIOSCALL)
-
-#include "dos.h"
+	#include "dos.h"
+	inline u8 Sys_ReadBIOS(u16 addr) { u8 value = DOS_InterSlotRead(Peek(M_EXPTBL), addr); EnableInterrupt(); return value; }
+#else
+	u8 Sys_ReadBIOS(u16 addr);
+#endif
 
 // Get the MSX information from BIOS
-inline u8 Sys_GetBIOSInfo() { return DOS_InterSlotRead(Peek(M_EXPTBL), R_BASRVN); }
+inline u8 Sys_GetBIOSInfo() { return Sys_ReadBIOS(R_BASRVN); }
 
 // Get the MSX version
-inline u8 Sys_GetMSXVersion() { return DOS_InterSlotRead(Peek(M_EXPTBL), R_MSXVER); } 
-
-#else
-
-// Not supported
-inline u8 Sys_GetBIOSInfo() { return 0; }
-inline u8 Sys_GetMSXVersion() { return 0; } 
-
-#endif
+inline u8 Sys_GetMSXVersion() { return Sys_ReadBIOS(R_MSXVER); }
 
 #else // get information from Main-ROM
 

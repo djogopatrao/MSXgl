@@ -145,6 +145,8 @@ APP_SIGN_NAME		= "GL"			; Application creator/group/company name
 APP_SIGN_ID			= 0x0000		; Application number
 DOS_PARSEARG		= 0				; Parse MSX-DOS command-line arguments
 DOS_ISR				= 0				; Install ISR for MSX-DOS
+DOS_APP				= 0				; Program with the dos_app module
+DOS_STACK			= 0x0200		; Memory for the stack (used with DOS_APP)
 CHECK_MSX			= MSX1			; Minimum MSX version required
 BIOS_RELEASE    	= 0				; Event called before BIOS is released
 

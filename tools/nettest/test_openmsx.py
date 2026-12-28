@@ -61,7 +61,7 @@ proc module_read {data} {
 @IO@
 proc order {} {
     set l [ask "o 0 [machine_info time]"]
-    if {$l ne ""} { if {[catch $l r]} { set r "error $r" }; ask "a 0 0 [string map {"\n" " "} $r]" }
+    if {$l ne ""} { if {[catch {uplevel #0 $l} r]} { set r "error $r" }; ask "a 0 0 [string map {"\n" " "} $r]" }
     after time 0.05 order
 }
 proc screen {} { binary scan [debug read_block VRAM 0x1800 768] H* h; return $h }
@@ -86,6 +86,8 @@ class Module:
 
 class Emulated(base.Msx):
     emulated = True
+
+    texts = ()                                              # The program is in the emulator
 
     def boot(self, w, machine, kind, *rest):
         *extensions, folder, args = rest
@@ -125,6 +127,8 @@ class Emulated(base.Msx):
                 shutil.copy(args.dos / a, d / "disk")
             program = getattr(args, "program", None) or OUT / "dos/nettac.com"
             shutil.copy(program, d / "disk" / program.name.upper())
+            if extra := getattr(args, "extra", None):           # Another program, for the test to run
+                shutil.copy(extra, d / "disk" / extra.name.upper())
             (d / "disk/AUTOEXEC.BAT").write_text(program.stem.upper() + getattr(args, "redirect", "") + "\r\n")
             media = ["-carta", str(args.bios), "-romtype", "0x4000"]
             (d / "home/share/extensions").mkdir(parents=True)
@@ -164,6 +168,12 @@ class Emulated(base.Msx):
         self.thread.start()
 
     def serve(self):
+        try:
+            self.answer_all()
+        except ConnectionResetError:                    # The emulator was closed
+            pass
+
+    def answer_all(self):
         for line in self.c.makefile("rb"):
             q, data, t, *v = line.decode("latin1").rstrip("\n").split(" ", 3)
             r = ""

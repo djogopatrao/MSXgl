@@ -37,8 +37,12 @@ dos2
 /projects/*
 !/projects/nettac
 !/projects/netbench
+!/projects/dostest
+!/projects/netparty
 /projects/nettac/emul
 /projects/netbench/emul
+/projects/dostest/emul
+/projects/netparty/emul
 !/projects/samples
 !/projects/targets
 !/projects/template

@@ -18,10 +18,23 @@
 // VALIDATE
 //=============================================================================
 
+// ARKOS_BUFFER_AUTO: the working area is a variable of the player, instead of a fixed address (AKM only)
+#if !defined(ARKOS_BUFFER_AUTO)
+	#define ARKOS_BUFFER_AUTO		FALSE
+#endif
+
 // ARKOS_BUFFER_ADDR
-#if !defined(ARKOS_BUFFER_ADDR)
+#if (ARKOS_BUFFER_AUTO)
+	#undef  ARKOS_BUFFER_ADDR
+	#define ARKOS_BUFFER_ADDR		_g_ArkosBuffer
+#elif !defined(ARKOS_BUFFER_ADDR)
 	#warning ARKOS_BUFFER_ADDR is not defined in "msxgl_config.h"! Default value will be used: 0xF000
 	#define ARKOS_BUFFER_ADDR		0xF000
+#endif
+#if ((TARGET_TYPE == TYPE_DOS) && !(ARKOS_BUFFER_AUTO))
+	#if (ARKOS_BUFFER_ADDR >= 0xD000)
+		#warning Under MSX-DOS the top of page 3 belongs to the system. Use ARKOS_BUFFER_AUTO or set ARKOS_BUFFER_ADDR to memory of the program
+	#endif
 #endif
 
 // ARKOS_ISR_PROTECTION

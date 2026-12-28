@@ -15,6 +15,10 @@
 bool g_AKM_Playing = FALSE;
 bool g_AKM_EndOfSong;
 
+#if (ARKOS_BUFFER_AUTO)
+	u8 g_ArkosBuffer[0xE0];						// 3 tracks of 26h bytes from F06Ch
+#endif
+
 //-----------------------------------------------------------------------------
 //
 void AKM_Dummy() __NAKED

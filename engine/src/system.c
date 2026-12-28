@@ -7,6 +7,25 @@
 //─────────────────────────────────────────────────────────────────────────────
 #include "system.h"
 
+#if ((TARGET_TYPE == TYPE_DOS) && !(DOS_USE_BIOSCALL))
+//-----------------------------------------------------------------------------
+// Read a byte of the Main-ROM
+u8 Sys_ReadBIOS(u16 addr) __NAKED
+{
+	addr; // HL
+__asm
+	push	ix
+	push	iy
+	ld		a, (M_EXPTBL)
+	call	R_RDSLT						// MSX-DOS has it at the same address. Leaves the interrupts disabled
+	ei
+	pop		iy
+	pop		ix
+	ret
+__endasm;
+}
+#endif
+
 //-----------------------------------------------------------------------------
 // Get the slot ID of a given page
 u8 Sys_GetPageSlot(u8 page)

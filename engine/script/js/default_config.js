@@ -254,6 +254,21 @@ LinkOpt = "";
 //   0100h-3FFFh) and <ProjName>.bnk (banks 1..n, 16 KB each)
 DOSCodeBanks = 0;
 
+//-- Modules of a MSX-DOS program whose code and constants must be at 8000h or above (array). For example: [ "music", "akm_player" ].
+//   Names of files without folder or extension, from ProjModules, LibModules and AddSources. They are placed after the other modules, and
+//   the variables of the program after them, so all of it can be used in a timer interrupt (see dos_app.h).
+//   The build fails if they, or something that they use, are below 8000h
+DOSHighModules = [];
+
+//-- Symbols below 8000h that DOSHighModules can use (array), because the interrupt does not reach them. For example: [ "_Mem_Copy" ]
+DOSHighAllow = [];
+
+//-- Address that a MSX-DOS program must not pass, with its variables and stack (number; 0 = do not check, or D000h with dos_app)
+DOSMemoryLimit = 0;
+
+//-- Memory for the stack in that check (number)
+DOSStackSize = 0x0200;
+
 //-- Automatic increment of build version in a header file (boolean)
 BuildVersion = false;
 

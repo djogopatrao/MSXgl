@@ -240,6 +240,8 @@ if (DoCompile)
 		if (CustomISR === "ALL")     conf += "ROM_ISR=ISR_ALL\n";
 		if (DOSParseArg)             conf += "DOS_PARSEARG=1\n";
 		if (Target === "DOS0")       conf += "DOS_ISR=1\n";
+		if ((Ext === "com") && LibModules.includes("dos_app"))
+			conf += `DOS_APP=1\nDOS_STACK=0x${util.getHex(DOSStackSize)}\n`;
 		// if (Machine != "1")          conf += "ISR_SET_S0=1\n";
 		if (CheckVersion)            conf += `CHECK_MSX=${util.getMachineID(Machine)}\n`;
 		if (BIOSReleaseEvent)        conf += "BIOS_RELEASE=1\n";
@@ -466,6 +468,8 @@ if (DoCompile)
 	//=========================================================================
 
 	MapperBanks = "";
+	if (Ext === "com")
+		require("./dos_layout.js").placeHigh([...RelList, ...LibList], DOSHighModules);
 	if ((Ext === "com") && (DOSCodeBanks > 0))
 	{
 		if (DOS !== 2)
@@ -731,10 +735,26 @@ if (DoMake)
 	// Build command line
 	let SDCCParam = `-mz80 --vc --no-std-crt0 -L"${SDCCPath}lib/z80" --code-loc 0x${util.getHex(CodeAddr)} --data-loc 0x${util.getHex(RamAddr)} ${LinkOpt} ${MapperBanks} ${util.quoteList(objList)} -o "${OutDir}${ProjName}.ihx"`;
 	let err = util.execSync(`"${Linker}" ${SDCCParam}`);
+	const layout = require("./dos_layout.js");
+	if (!err && (Ext === "com") && DOSHighModules.length && layout.needsPadding(`${OutDir}${ProjName}.map`))
+	{
+		util.print("Link again with DOSHighModules at 8000h", PrintDetail);
+		err = util.execSync(`"${Linker}" -Wl-b_HIGH=0x8000 ${SDCCParam}`);
+	}
 	if (err)
 	{
 		util.print(`Link error! Code: ${err}`, PrintError);
 		process.exit(1);
+	}
+	if (Ext === "com")
+	{
+		let limit = DOSMemoryLimit || (LibModules.includes("dos_app") ? 0xD000 : 0);
+		let errors = layout.check(`${OutDir}${ProjName}.map`, [...RelList, ...LibList], { limit: limit, stack: DOSStackSize,
+			ram: ForceRamAddr, banks: DOSCodeBanks, high: DOSHighModules, allow: DOSHighAllow });
+		for (let e of errors)
+			util.print(e, PrintError);
+		if (errors.length)
+			process.exit(1);
 	}
 	util.print("Success", PrintSuccess);
 
