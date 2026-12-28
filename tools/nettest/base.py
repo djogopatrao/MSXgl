@@ -15,6 +15,7 @@ OFF, CONNECTING, WAITING, STARTING, PLAYING, ENDED, ABANDONED, FULL, DENIED, FAI
 LAN, IRC = 0, 1
 _dir = Path(tempfile.mkdtemp(prefix="nettest_"))
 _n = 0
+HOST = "host.c"                                         # test_party.py: another program around other modules
 FLAGS = []                                              # opponent.py: the rules of another game
 
 
@@ -36,7 +37,7 @@ def build():
         subprocess.run(["gcc", "-std=gnu17", "-O2", "-g", "-shared", "-fPIC", "-fvisibility=hidden", "-Wl,-Bsymbolic", "-fsanitize=bounds",
                         "-fsanitize-undefined-trap-on-error", "-Wall", "-Wno-pointer-sign", "-Wno-unused",
                         "-Wno-discarded-qualifiers", "-Wno-builtin-declaration-mismatch", "-funsigned-char", *FLAGS,
-                        "-iquote", str(HERE), "-iquote", str(SRC), f"-I{firmware()}", str(HERE / "firmware.c"), str(HERE / "host.c"),
+                        "-iquote", str(HERE), "-iquote", str(SRC), f"-I{firmware()}", str(HERE / "firmware.c"), str(HERE / HOST),
                         *(str(SRC / m) for m in MODULES), "-o", str(so)], check=True)
     return so
 
@@ -53,6 +54,7 @@ def check(c, m):
 class Msx:
     """One MSX: PicoVerse 2350 or UNAPI."""
     emulated = False
+    texts = "name", "nick", "status", "board", "log"
 
     def __init__(self, i, seed, unapi):
         global _n
@@ -61,7 +63,7 @@ class Msx:
         shutil.copy(build(), copy)
         self.l = C.CDLL(str(copy))
         copy.unlink()
-        for f in "name", "nick", "status", "board", "log":
+        for f in self.texts:
             getattr(self.l, "ht_" + f).restype = C.c_char_p
         self.ip, self.unapi, self.zero, self.on = bytes([10, 0, 0, i + 1]), unapi, None, True
         self.l.fw_ip(i + 1)
@@ -83,10 +85,10 @@ class Msx:
 
 class World:
     """Time, local network and IRC server. Lines and packets are late, cut, lost, repeated and out of order."""
-    def __init__(self, seed, kinds, loss=0.0, repeat=0.0, Msx=Msx):
+    def __init__(self, seed, kinds, loss=0.0, repeat=0.0, Msx=Msx, delay=(2, 30)):
         self.r = random.Random(seed)
         self.m = [Msx(i, self.r.randrange(1 << 16), k) for i, k in enumerate(kinds)]
-        self.t, self.air, self.loss, self.repeat, self.cut = 0, [], loss, repeat, False
+        self.t, self.air, self.loss, self.repeat, self.cut, self.delay = 0, [], loss, repeat, False, delay
         self.con, self.queue, self.lines = {}, [], []
         self.lose = lambda who, line: False
         self.busy, self.join_error, self.silent = set(), None, False
@@ -118,7 +120,7 @@ class World:
         while n := m.l.fw_saiu(to, C.byref(port), d):
             for _ in range(1 + (self.r.random() < self.repeat)):
                 if self.r.random() >= self.loss and not self.cut:
-                    self.air.append((self.t + self.r.uniform(2, 30), m, to.raw, port.value, d.raw[:n]))
+                    self.air.append((self.t + self.r.uniform(*self.delay), m, to.raw, port.value, d.raw[:n]))
 
     # IRC server, as Libera does it
 
